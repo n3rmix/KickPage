@@ -5,6 +5,75 @@ No database: everything lives in readable files under `./config`.
 
 Stack: Node (Fastify, TypeScript run directly by Node), vanilla TypeScript + Tailwind built with Vite.
 
+## Requirements (Ubuntu)
+
+For Ubuntu 22.04, 24.04 and 26.04. Pick **one** of the two setups.
+
+### A. Without Docker (`start.sh` or `npm`)
+
+| Package | Needed for |
+| --- | --- |
+| `ca-certificates`, `curl` | Downloading the NodeSource setup script |
+| `git` | Cloning the repository |
+| `procps` | `ps`, used by `start.sh` and `stop.sh` |
+| `nodejs` (from NodeSource, includes `npm`) | Running and building KickPage |
+
+Install all of them:
+
+```sh
+sudo apt-get update &&
+sudo apt-get install -y ca-certificates curl git procps &&
+curl -fsSL https://deb.nodesource.com/setup_26.x -o /tmp/nodesource_setup.sh &&
+sudo bash /tmp/nodesource_setup.sh &&
+sudo apt-get install -y nodejs
+```
+
+Then check the result:
+
+```sh
+node --version                        # v26.x
+node -p process.features.typescript   # must print: strip
+```
+
+**Do not use Ubuntu's own `nodejs` package.** It is too old on 22.04 and 24.04, and on 26.04 it is built
+without the TypeScript support KickPage needs. If you already installed it or Ubuntu's `npm`, remove them
+first with `sudo apt-get remove nodejs npm`. NodeSource provides `amd64` and `arm64` packages only.
+
+No compiler is needed. `bash`, `sed`, `grep`, `find` and `coreutils` are part of a standard Ubuntu install.
+
+### B. With Docker
+
+| Package | Needed for |
+| --- | --- |
+| `git` | Cloning the repository |
+| `docker.io` | Docker engine |
+| `docker-compose-v2` | `docker compose` |
+| `docker-buildx` | Building the image |
+
+Install all of them:
+
+```sh
+sudo apt-get update &&
+sudo apt-get install -y git docker.io docker-compose-v2 docker-buildx
+```
+
+Node.js is not needed on the host. The Docker packages are in the `universe` repository, which is normally
+enabled. If you already use Docker's own `docker-ce` packages, skip these, as the two conflict. Unless your
+user is in the `docker` group, start KickPage with:
+
+```sh
+sudo PUID=$(id -u) PGID=$(id -g) docker compose up -d --build
+```
+
+### Firewall
+
+If `ufw` is active and other devices should reach a `start.sh` instance, open the port
+(read [Security](#security) first):
+
+```sh
+sudo ufw allow 8080/tcp
+```
+
 ## Run with Docker
 
 ```sh
@@ -21,7 +90,7 @@ PUID=$(id -u) PGID=$(id -g) docker compose up -d --build
 
 ## Run without Docker
 
-Needs Node 22.18 or newer. To run in the background:
+Needs Node 22.18 or newer (on Ubuntu, see [Requirements](#requirements-ubuntu)). To run in the background:
 
 ```sh
 ./start.sh             # port 8080, reachable from your network
