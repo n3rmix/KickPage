@@ -1,0 +1,154 @@
+/** Zod schemas for every file in ./config. The frontend imports the types only. */
+import { z } from 'zod';
+
+export const ID_PATTERN = /^[a-z0-9][a-z0-9_-]{0,63}$/;
+export const ALL_CATEGORY = 'all';
+export const THEMES = ['dark', 'light', 'system', 'retro-terminal'] as const;
+export const ACCENTS = ['green', 'amber', 'cyan'] as const;
+export const WIDGET_TYPES = ['bookmarks', 'rss', 'search', 'notes'] as const;
+
+const SAFE_LINK_PROTOCOLS = new Set(['http:', 'https:', 'mailto:', 'ftp:', 'ssh:']);
+
+function protocolOf(value: string): string | null {
+  try {
+    return new URL(value).protocol;
+  } catch {
+    return null;
+  }
+}
+
+const isHttp = (v: string) => ['http:', 'https:'].includes(protocolOf(v) ?? '');
+
+const id = z.string().regex(ID_PATTERN, 'use lowercase letters, digits, "-" or "_" (max 64)');
+const linkUrl = z
+  .string()
+  .trim()
+  .max(2048)
+  .refine((v) => SAFE_LINK_PROTOCOLS.has(protocolOf(v) ?? ''), 'must be an http, https, mailto, ftp or ssh URL');
+const httpUrl = z.string().trim().max(2048).refine(isHttp, 'must be an http:// or https:// URL');
+const order = z.number().int().default(0);
+
+export const settingsSchema = z.strictObject({
+  title: z.string().trim().min(1).max(80).default('KickPage'),
+  theme: z.enum(THEMES).default('dark'),
+  terminal_accent: z.enum(ACCENTS).default('green'),
+  scanlines: z.boolean().default(true),
+  show_favicons: z.boolean().default(true),
+  default_category: id.default(ALL_CATEGORY),
+  rss_refresh_minutes: z.number().int().min(1).max(10080).default(30),
+  http_timeout_seconds: z.number().int().min(1).max(120).default(10),
+});
+
+export const categorySchema = z.strictObject({
+  id: id.refine((v) => v !== ALL_CATEGORY, '"all" is reserved for the built-in view'),
+  name: z.string().trim().min(1).max(60),
+  icon: z.string().max(16).default(''),
+  order,
+});
+
+export const bookmarkSchema = z.strictObject({
+  title: z.string().trim().min(1).max(120),
+  url: linkUrl,
+  description: z.string().max(300).default(''),
+  icon: z.string().max(2048).default(''),
+});
+
+export const feedSchema = z.strictObject({
+  name: z.string().trim().min(1).max(120),
+  feed_url: httpUrl,
+  max_items: z.number().int().min(1).max(50).default(8),
+  refresh_interval_override: z.number().int().min(1).max(10080).optional(),
+});
+
+const widgetBase = {
+  id,
+  title: z.string().trim().min(1).max(120),
+  category_id: id,
+  order,
+  span: z.number().int().min(1).max(3).default(1),
+};
+
+const bookmarksSettings = z.strictObject({ links: z.array(bookmarkSchema).max(500).default([]) });
+const rssSettings = z.strictObject({ feeds: z.array(feedSchema).max(100).default([]) });
+const searchSettings = z.strictObject({
+  url_template: z
+    .string()
+    .trim()
+    .max(2048)
+    .refine((v) => isHttp(v) && v.includes('%s'), 'must be an http(s) URL containing %s')
+    .default('https://duckduckgo.com/?q=%s'),
+  placeholder: z.string().max(80).default('Search the web'),
+});
+const notesSettings = z.strictObject({});
+
+export const widgetSchema = z.discriminatedUnion('type', [
+  z.strictObject({ ...widgetBase, type: z.literal('bookmarks'), settings: bookmarksSettings.prefault({}) }),
+  z.strictObject({ ...widgetBase, type: z.literal('rss'), settings: rssSettings.prefault({}) }),
+  z.strictObject({ ...widgetBase, type: z.literal('search'), settings: searchSettings.prefault({}) }),
+  z.strictObject({ ...widgetBase, type: z.literal('notes'), settings: notesSettings.prefault({}) }),
+]);
+
+export const categoriesFileSchema = z.strictObject({ categories: z.array(categorySchema).min(1).max(50) });
+export const widgetsFileSchema = z.strictObject({ widgets: z.array(widgetSchema).max(300).default([]) });
+
+export type Settings = z.infer<typeof settingsSchema>;
+export type Category = z.infer<typeof categorySchema>;
+export type Widget = z.infer<typeof widgetSchema>;
+export type WidgetType = Widget['type'];
+export type Bookmark = z.infer<typeof bookmarkSchema>;
+export type Feed = z.infer<typeof feedSchema>;
+
+export interface ConfigBundle {
+  settings: Settings;
+  categories: Category[];
+  widgets: Widget[];
+}
+
+export class ConfigError extends Error {
+  issues: string[];
+  constructor(issues: string[]) {
+    super(issues.join('\n'));
+    this.name = 'ConfigError';
+    this.issues = issues;
+  }
+}
+
+export function formatIssues(file: string, error: z.ZodError): string[] {
+  return error.issues.map((i) => `${file}: ${i.path.join('.') || '(root)'}: ${i.message}`);
+}
+
+function duplicates(ids: string[]): string[] {
+  return [...new Set(ids.filter((v, i) => ids.indexOf(v) !== i))];
+}
+
+/** Validates the three documents together, including cross-file references. */
+export function validateBundle(raw: { settings: unknown; categories: unknown; widgets: unknown }): ConfigBundle {
+  const settings = settingsSchema.safeParse(raw.settings ?? {});
+  const categories = categoriesFileSchema.safeParse(raw.categories ?? {});
+  const widgets = widgetsFileSchema.safeParse(raw.widgets ?? {});
+
+  const issues = [
+    ...(settings.success ? [] : formatIssues('config.yaml', settings.error)),
+    ...(categories.success ? [] : formatIssues('categories.yaml', categories.error)),
+    ...(widgets.success ? [] : formatIssues('widgets.yaml', widgets.error)),
+  ];
+  if (!settings.success || !categories.success || !widgets.success) throw new ConfigError(issues);
+
+  const categoryIds = categories.data.categories.map((c) => c.id);
+  for (const dup of duplicates(categoryIds)) issues.push(`categories.yaml: duplicate category id "${dup}"`);
+  for (const dup of duplicates(widgets.data.widgets.map((w) => w.id))) {
+    issues.push(`widgets.yaml: duplicate widget id "${dup}"`);
+  }
+  for (const w of widgets.data.widgets) {
+    if (!categoryIds.includes(w.category_id)) {
+      issues.push(`widgets.yaml: widget "${w.id}" refers to unknown category "${w.category_id}"`);
+    }
+  }
+  const fallback = settings.data.default_category;
+  if (fallback !== ALL_CATEGORY && !categoryIds.includes(fallback)) {
+    issues.push(`config.yaml: default_category "${fallback}" does not exist`);
+  }
+  if (issues.length) throw new ConfigError(issues);
+
+  return { settings: settings.data, categories: categories.data.categories, widgets: widgets.data.widgets };
+}

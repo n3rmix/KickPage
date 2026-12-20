@@ -1,0 +1,4 @@
+categories:
+  - { id: home, name: Home, icon: "🏠", order: 0 }
+  - { id: security, name: Security, icon: "🛡️", order: 1 }
+  - { id: dev, name: Dev, icon: "💻", order: 2 }

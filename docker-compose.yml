@@ -1,0 +1,16 @@
+services:
+  kickpage:
+    build: .
+    image: kickpage
+    container_name: kickpage
+    restart: unless-stopped
+    # Must be able to write to ./config. Override if your user is not 1000:1000.
+    user: "${PUID:-1000}:${PGID:-1000}"
+    ports:
+      # No built-in login, so this listens on localhost only. See README before widening.
+      - "127.0.0.1:8080:8080"
+    environment:
+      ALLOW_PRIVATE_RSS_URLS: "false"
+      # ALLOWED_HOSTS: "localhost:8080,kickpage.home.lan"
+    volumes:
+      - ./config:/app/config

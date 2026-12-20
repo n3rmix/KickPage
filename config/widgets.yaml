@@ -1,0 +1,82 @@
+widgets:
+  - id: search-main
+    type: search
+    title: Search
+    category_id: home
+    order: 0
+    span: 3
+    settings:
+      url_template: "https://duckduckgo.com/?q=%s"
+      placeholder: Search the web
+
+  - id: links-daily
+    type: bookmarks
+    title: Daily
+    category_id: home
+    order: 1
+    settings:
+      links:
+        - { title: Wikipedia, url: "https://www.wikipedia.org", description: The free encyclopedia }
+        - { title: Hacker News, url: "https://news.ycombinator.com" }
+        - { title: OpenStreetMap, url: "https://www.openstreetmap.org" }
+
+  - id: news-tech
+    type: rss
+    title: Tech news
+    category_id: home
+    order: 2
+    settings:
+      feeds:
+        - { name: Hacker News, feed_url: "https://hnrss.org/frontpage", max_items: 6 }
+        - { name: BBC Technology, feed_url: "https://feeds.bbci.co.uk/news/technology/rss.xml", max_items: 6 }
+
+  - id: welcome-notes
+    type: notes
+    title: Notes
+    category_id: home
+    order: 3
+
+  - id: news-security
+    type: rss
+    title: Security news
+    category_id: security
+    order: 4
+    span: 2
+    settings:
+      feeds:
+        - { name: Krebs on Security, feed_url: "https://krebsonsecurity.com/feed/" }
+        - { name: CISA Advisories, feed_url: "https://www.cisa.gov/cybersecurity-advisories/all.xml", refresh_interval_override: 60 }
+        - { name: BleepingComputer, feed_url: "https://www.bleepingcomputer.com/feed/" }
+
+  - id: links-security
+    type: bookmarks
+    title: Security references
+    category_id: security
+    order: 5
+    settings:
+      links:
+        - { title: MITRE ATT&CK, url: "https://attack.mitre.org" }
+        - { title: CISA KEV, url: "https://www.cisa.gov/known-exploited-vulnerabilities-catalog", description: Known exploited vulnerabilities }
+        - { title: NVD, url: "https://nvd.nist.gov" }
+
+  - id: links-dev
+    type: bookmarks
+    title: Docs
+    category_id: dev
+    order: 6
+    settings:
+      links:
+        - { title: MDN Web Docs, url: "https://developer.mozilla.org" }
+        - { title: Node.js API, url: "https://nodejs.org/api/" }
+        - { title: Docker Docs, url: "https://docs.docker.com" }
+
+  - id: news-dev
+    type: rss
+    title: Releases and engineering
+    category_id: dev
+    order: 7
+    span: 2
+    settings:
+      feeds:
+        - { name: GitHub Blog, feed_url: "https://github.blog/feed/" }
+        - { name: Node.js Releases, feed_url: "https://github.com/nodejs/node/releases.atom", max_items: 5 }
