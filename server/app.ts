@@ -2,17 +2,24 @@
 import fastifyStatic from '@fastify/static';
 import Fastify from 'fastify';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import { randomBytes } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { z } from 'zod';
 import { writeFileAtomic } from './atomic.ts';
+import { SESSION_COOKIE, createAuth, readCookie } from './auth.ts';
+import type { AuthOptions } from './auth.ts';
 import { HttpError } from './errors.ts';
 import { parseOpml } from './feed.ts';
+import { registerDataRoutes } from './data-routes.ts';
 import { FeedService } from './feeds.ts';
-import { ALL_CATEGORY, ConfigError, ID_PATTERN, WIDGET_TYPES, formatIssues, settingsSchema } from './schema.ts';
-import type { ConfigBundle, Feed, Widget } from './schema.ts';
+import { ReadState } from './read-state.ts';
+import { StatusService, addressPolicy } from './status.ts';
+import { applyRules } from './watch.ts';
+import { byOrder, findWidget, nextOrder, parseBody, revisionOf, slugId, widgetId } from './helpers.ts';
+import { ALL_CATEGORY, ConfigError, ID_PATTERN, WIDGET_TYPES, settingsSchema } from './schema.ts';
+import type { Feed, Widget } from './schema.ts';
 import { ConfigStore } from './store.ts';
 
 export interface AppOptions {
@@ -22,9 +29,16 @@ export interface AppOptions {
   /** Optional Host header allow-list (guards against DNS rebinding). */
   allowedHosts?: string[];
   scheduler?: boolean;
+  /** Enables the login when a password or hash is given. */
+  auth?: AuthOptions;
+  /** Extra networks the status widget may check, e.g. ["192.168.0.0/16"]. Public addresses are always allowed. */
+  statusAllow?: string[];
+  /** Believe X-Forwarded-For/-Proto from a reverse proxy (login rate limit, Secure cookie). */
+  trustProxy?: boolean;
 }
 
 const MAX_IMPORT = 100;
+const PUBLIC_API = new Set(['/api/health', '/api/auth/status', '/api/login', '/api/logout']);
 const CSP = [
   "default-src 'self'",
   "img-src 'self' data: http: https:",
@@ -60,36 +74,6 @@ const importBody = z.strictObject({
   max_items: z.number().int().min(1).max(50).default(8),
 });
 
-function parseBody<T extends z.ZodType>(schema: T, value: unknown): z.infer<T> {
-  const result = schema.safeParse(value);
-  if (!result.success) throw new ConfigError(formatIssues('request', result.error));
-  return result.data;
-}
-
-function slugId(name: string, taken: string[]): string {
-  const base =
-    name
-      .normalize('NFKD')
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, '-')
-      .replace(/^-+|-+$/g, '')
-      .slice(0, 40) || 'item';
-  let candidate = base;
-  for (let n = 2; candidate === ALL_CATEGORY || taken.includes(candidate); n++) candidate = `${base}-${n}`;
-  return candidate;
-}
-
-const widgetId = (type: string) => `${type}-${randomBytes(4).toString('hex')}`;
-const nextOrder = (items: { order: number }[]) => Math.max(-1, ...items.map((i) => i.order)) + 1;
-const byOrder = <T extends { order: number }>(items: T[]) => [...items].sort((a, b) => a.order - b.order);
-const revisionOf = (request: FastifyRequest) => (request.headers['x-revision'] as string | undefined) || undefined;
-
-function findWidget(data: ConfigBundle, id: string): Widget {
-  const widget = data.widgets.find((w) => w.id === id);
-  if (!widget) throw new HttpError(404, 'Widget not found');
-  return widget;
-}
-
 const escapeAttribute = (value: string) => value.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
 export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
@@ -101,7 +85,11 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     allowPrivate: options.allowPrivate ?? false,
   }));
 
-  const app = Fastify({ bodyLimit: 2 * 1024 * 1024 });
+  const auth = createAuth(options.auth);
+  const readState = new ReadState(store.stateDir);
+  const statusService = new StatusService(addressPolicy(options.statusAllow ?? []));
+  const app = Fastify({ bodyLimit: 6 * 1024 * 1024, trustProxy: options.trustProxy ?? false });
+  const authed = (request: FastifyRequest) => !auth || auth.valid(readCookie(request.headers.cookie, SESSION_COOKIE));
 
   app.addHook('onRequest', async (request) => {
     // The health probe is exempt: container healthchecks call it on 127.0.0.1.
@@ -111,6 +99,9 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     // A custom header forces a CORS preflight, which we never approve: blocks cross-site writes.
     if (!['GET', 'HEAD'].includes(request.method) && request.headers['x-kickpage'] !== '1') {
       throw new HttpError(403, 'Missing X-KickPage header');
+    }
+    if (auth && request.url.startsWith('/api/') && !PUBLIC_API.has(request.url.split('?')[0]) && !authed(request)) {
+      throw new HttpError(401, 'Login required');
     }
   });
 
@@ -138,6 +129,31 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   });
 
   app.get('/api/health', async () => ({ ok: true }));
+
+  // ---- login --------------------------------------------------------------
+  app.get('/api/auth/status', async (request) => ({ required: auth !== null, authenticated: authed(request) }));
+
+  app.post('/api/login', async (request, reply) => {
+    if (!auth) return { ok: true };
+    const { password } = parseBody(z.strictObject({ password: z.string().max(1000) }), request.body);
+    const wait = auth.limiter.retryAfter(request.ip);
+    if (wait) {
+      reply.header('retry-after', wait);
+      throw new HttpError(429, `Too many wrong passwords. Try again in ${Math.ceil(wait / 60)} minute(s).`);
+    }
+    if (!(await auth.checkPassword(password))) {
+      auth.limiter.fail(request.ip);
+      throw new HttpError(401, 'Wrong password');
+    }
+    auth.limiter.succeed(request.ip);
+    reply.header('set-cookie', auth.cookie(auth.issue(), request.protocol === 'https'));
+    return { ok: true };
+  });
+
+  app.post('/api/logout', async (request, reply) => {
+    if (auth) reply.header('set-cookie', auth.clearCookie(request.protocol === 'https'));
+    return { ok: true };
+  });
 
   app.get('/api/state', async () => {
     await store.refresh();
@@ -263,7 +279,9 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       if (patch.category_id !== undefined && patch.category_id !== widget.category_id) {
         widget.order = nextOrder(draft.widgets); // moved widgets go to the end
       }
-      Object.assign(widget, patch);
+      const { settings, ...rest } = patch;
+      Object.assign(widget, rest);
+      if (settings) widget.settings = { ...widget.settings, ...settings } as typeof widget.settings;
     }, revisionOf(request));
     return state();
   });
@@ -301,17 +319,44 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     return widget;
   };
 
+  const itemKey = (feedUrl: string, itemId: string) => createHash('sha1').update(`${feedUrl}\0${itemId}`).digest('hex').slice(0, 16);
+
   async function widgetItems(id: string, force: boolean) {
     const widget = rssWidget(id);
+    const { rules, hide_read: hideRead } = widget.settings;
     const results = await Promise.all(
       widget.settings.feeds.map(async (feed) => {
         const cached = force ? null : await feeds.read(feed.feed_url);
         return { feed, entry: cached ?? (await feeds.refresh(feed.feed_url)) };
       }),
     );
-    const items = results
-      .flatMap(({ feed, entry }) => entry.items.slice(0, feed.max_items).map((item) => ({ ...item, source: feed.name })))
+
+    const read = await readState.readKeys(widget.id);
+    const perFeed = results.map(({ feed, entry }) =>
+      entry.items.map((item) => {
+        const key = itemKey(feed.feed_url, item.id);
+        return { ...item, source: feed.name, key, read: read.has(key) };
+      }),
+    );
+    const verdict = applyRules(perFeed.flat(), rules);
+
+    // Rules and "hide read" run before the per-feed limit, so hidden articles do not leave gaps.
+    let offset = 0;
+    let hiddenByRules = 0;
+    const items = perFeed
+      .flatMap((list, f) => {
+        const shown: ((typeof list)[number] & { matches: string[] })[] = [];
+        list.forEach((item, i) => {
+          if (shown.length >= results[f].feed.max_items) return;
+          if (verdict.hidden[offset + i]) return void hiddenByRules++;
+          if (hideRead && item.read) return;
+          shown.push({ ...item, matches: verdict.hits[offset + i] });
+        });
+        offset += list.length;
+        return shown;
+      })
       .sort((a, b) => (b.published ?? '').localeCompare(a.published ?? ''));
+
     return {
       feeds: results.map(({ feed, entry }) => ({
         name: feed.name,
@@ -320,11 +365,35 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
         fetched_at: entry.fetchedAt,
       })),
       items,
+      unread: items.filter((item) => !item.read).length,
+      hidden: hiddenByRules,
+      broken_rules: verdict.broken,
     };
   }
 
   app.get<{ Params: { id: string } }>('/api/widgets/:id/items', async (request) => widgetItems(request.params.id, false));
   app.post<{ Params: { id: string } }>('/api/widgets/:id/refresh', async (request) => widgetItems(request.params.id, true));
+
+  app.get<{ Params: { id: string }; Querystring: { force?: string } }>('/api/widgets/:id/status', async (request) => {
+    const widget = findWidget(store.data, request.params.id);
+    if (widget.type !== 'status') throw new HttpError(400, 'Not a status widget');
+    return statusService.get(widget.id, widget.settings, request.query.force === '1');
+  });
+
+  const readBody = z.strictObject({ keys: z.array(z.string().regex(/^[a-f0-9]{16}$/)).max(500), read: z.boolean() });
+  const liveWidgets = () => store.data.widgets.map((w) => w.id);
+
+  app.post<{ Params: { id: string } }>('/api/widgets/:id/read', async (request) => {
+    const { keys, read } = parseBody(readBody, request.body);
+    await readState.mark(rssWidget(request.params.id).id, keys, read, liveWidgets());
+    return { ok: true };
+  });
+
+  app.post<{ Params: { id: string } }>('/api/widgets/:id/read-all', async (request) => {
+    const { items } = await widgetItems(request.params.id, false);
+    await readState.mark(request.params.id, items.map((item) => item.key), true, liveWidgets());
+    return widgetItems(request.params.id, false);
+  });
 
   app.post('/api/feeds/import', async (request) => {
     const body = parseBody(importBody, request.body);
@@ -385,7 +454,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
           category_id: body.category_id || byOrder(draft.categories)[0].id,
           span: 1,
           order: nextOrder(draft.widgets),
-          settings: { feeds: added },
+          settings: { feeds: added, rules: [], hide_read: false },
         });
       });
     }
@@ -414,18 +483,23 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     return { ok: true };
   });
 
+  registerDataRoutes(app, store, state);
+
   // ---- frontend -----------------------------------------------------------
   if (options.staticDir && existsSync(join(options.staticDir, 'index.html'))) {
     const template = await readFile(join(options.staticDir, 'index.html'), 'utf8');
     // Theme attributes are set server-side so the page never flashes the wrong theme.
-    const index = () => {
-      const { theme, terminal_accent, scanlines, title } = store.data.settings;
+    const index = (signedIn: boolean) => {
+      // Visitors who are not signed in get neutral defaults instead of your settings.
+      const { theme, terminal_accent, scanlines, title } = signedIn
+        ? store.data.settings
+        : { theme: 'dark', terminal_accent: 'green', scanlines: false, title: 'KickPage' };
       return template
         .replace('data-theme="dark"', `data-theme="${theme}" data-accent="${terminal_accent}" data-scanlines="${scanlines}"`)
         .replace(/<title>[^<]*<\/title>/, () => `<title>${escapeAttribute(title)}</title>`);
     };
     for (const url of ['/', '/index.html']) {
-      app.get(url, async (_request, reply) => reply.type('text/html; charset=utf-8').send(index()));
+      app.get(url, async (request, reply) => reply.type('text/html; charset=utf-8').send(index(authed(request))));
     }
     await app.register(fastifyStatic, { root: options.staticDir, index: false, wildcard: false, globIgnore: ['index.html'] });
   }

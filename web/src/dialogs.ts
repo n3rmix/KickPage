@@ -104,3 +104,29 @@ export function openForm({ title, fields = [], message, submitLabel = 'Save', on
   sync();
   dialog.showModal();
 }
+
+export interface MenuItem {
+  label: string;
+  hint?: string;
+  /** Runs after the menu closes. */
+  action?: () => void;
+  /** A download link instead of an action. */
+  href?: string;
+}
+
+/** A list of actions and downloads in a dialog. */
+export function openMenu(title: string, items: MenuItem[]): void {
+  const dialog = h('dialog', { class: 'dialog', 'aria-label': title });
+  const row = (item: MenuItem) => {
+    const label = h('span', { class: 'flex flex-col text-left' }, h('span', {}, item.label), item.hint && h('small', { class: 'muted' }, item.hint));
+    return item.href
+      ? h('a', { class: 'btn menu-item', href: item.href, download: '', onclick: () => dialog.close() }, label)
+      : h('button', { type: 'button', class: 'btn menu-item', onclick: () => { dialog.close(); item.action?.(); } }, label);
+  };
+  dialog.append(
+    h('div', { class: 'flex flex-col gap-2' }, h('h2', { class: 'dialog-title' }, title), ...items.map(row), h('div', { class: 'flex justify-end' }, button('Close', () => dialog.close()))),
+  );
+  dialog.addEventListener('close', () => dialog.remove());
+  document.body.append(dialog);
+  dialog.showModal();
+}

@@ -1,11 +1,12 @@
 /** Zod schemas for every file in ./config. The frontend imports the types only. */
 import { z } from 'zod';
+import { regexProblem } from './regex.ts';
 
 export const ID_PATTERN = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 export const ALL_CATEGORY = 'all';
 export const THEMES = ['dark', 'light', 'system', 'retro-terminal'] as const;
 export const ACCENTS = ['green', 'amber', 'cyan'] as const;
-export const WIDGET_TYPES = ['bookmarks', 'rss', 'search', 'notes'] as const;
+export const WIDGET_TYPES = ['bookmarks', 'rss', 'search', 'notes', 'status'] as const;
 
 const SAFE_LINK_PROTOCOLS = new Set(['http:', 'https:', 'mailto:', 'ftp:', 'ssh:']);
 
@@ -17,6 +18,7 @@ function protocolOf(value: string): string | null {
   }
 }
 
+export const isSafeLinkUrl = (value: string) => SAFE_LINK_PROTOCOLS.has(protocolOf(value) ?? '');
 const isHttp = (v: string) => ['http:', 'https:'].includes(protocolOf(v) ?? '');
 
 const id = z.string().regex(ID_PATTERN, 'use lowercase letters, digits, "-" or "_" (max 64)');
@@ -60,6 +62,18 @@ export const feedSchema = z.strictObject({
   refresh_interval_override: z.number().int().min(1).max(10080).optional(),
 });
 
+export const ruleSchema = z
+  .strictObject({
+    match: z.string().trim().min(1).max(200),
+    regex: z.boolean().default(false),
+    action: z.enum(['highlight', 'hide']).default('highlight'),
+    label: z.string().trim().max(40).default(''),
+  })
+  .superRefine((rule, context) => {
+    const problem = rule.regex ? regexProblem(rule.match) : null;
+    if (problem) context.addIssue({ code: 'custom', path: ['match'], message: problem });
+  });
+
 const widgetBase = {
   id,
   title: z.string().trim().min(1).max(120),
@@ -69,23 +83,76 @@ const widgetBase = {
 };
 
 const bookmarksSettings = z.strictObject({ links: z.array(bookmarkSchema).max(500).default([]) });
-const rssSettings = z.strictObject({ feeds: z.array(feedSchema).max(100).default([]) });
+const rssSettings = z.strictObject({
+  feeds: z.array(feedSchema).max(100).default([]),
+  rules: z.array(ruleSchema).max(50).default([]),
+  hide_read: z.boolean().default(false),
+});
+const searchUrl = z
+  .string()
+  .trim()
+  .max(2048)
+  .refine((v) => isHttp(v) && v.includes('%s'), 'must be an http(s) URL containing %s');
+
+/** A search shortcut: a prefix word ("gh fastify") or a pattern the whole query must match (a CVE id). */
+export const routeSchema = z
+  .strictObject({
+    name: z.string().trim().max(40).default(''),
+    prefix: z
+      .string()
+      .trim()
+      .regex(/^[a-z0-9!@#$%&*_.+-]{1,12}$/i, 'use 1 to 12 letters, digits or symbols, without spaces')
+      .optional(),
+    pattern: z.string().trim().min(1).max(200).optional(),
+    transform: z.enum(['none', 'upper', 'lower']).default('none'),
+    url_template: searchUrl,
+  })
+  .superRefine((route, context) => {
+    if ((route.prefix === undefined) === (route.pattern === undefined)) {
+      context.addIssue({ code: 'custom', message: 'give either a prefix or a pattern, not both and not neither' });
+    }
+    const problem = route.pattern === undefined ? null : regexProblem(route.pattern);
+    if (problem) context.addIssue({ code: 'custom', path: ['pattern'], message: problem });
+  });
+
 const searchSettings = z.strictObject({
-  url_template: z
-    .string()
-    .trim()
-    .max(2048)
-    .refine((v) => isHttp(v) && v.includes('%s'), 'must be an http(s) URL containing %s')
-    .default('https://duckduckgo.com/?q=%s'),
+  url_template: searchUrl.default('https://duckduckgo.com/?q=%s'),
   placeholder: z.string().max(80).default('Search the web'),
+  routes: z.array(routeSchema).max(50).default([]),
 });
 const notesSettings = z.strictObject({});
+
+const hostName = z
+  .string()
+  .trim()
+  .min(1)
+  .max(253)
+  .regex(/^([a-z0-9]([a-z0-9.-]*[a-z0-9])?|[0-9a-f:]+)$/i, 'must be a host name or an IP address');
+const checkBase = { name: z.string().trim().min(1).max(60), timeout_seconds: z.number().int().min(1).max(30).default(5) };
+
+export const checkSchema = z.discriminatedUnion('type', [
+  z.strictObject({
+    ...checkBase,
+    type: z.literal('http'),
+    url: httpUrl,
+    /** Status codes that count as up. Default: 200 to 399. */
+    expect_status: z.array(z.number().int().min(100).max(599)).max(20).optional(),
+    insecure_tls: z.boolean().default(false),
+  }),
+  z.strictObject({ ...checkBase, type: z.literal('tcp'), host: hostName, port: z.number().int().min(1).max(65535) }),
+]);
+
+const statusSettings = z.strictObject({
+  interval_seconds: z.number().int().min(10).max(3600).default(60),
+  checks: z.array(checkSchema).max(100).default([]),
+});
 
 export const widgetSchema = z.discriminatedUnion('type', [
   z.strictObject({ ...widgetBase, type: z.literal('bookmarks'), settings: bookmarksSettings.prefault({}) }),
   z.strictObject({ ...widgetBase, type: z.literal('rss'), settings: rssSettings.prefault({}) }),
   z.strictObject({ ...widgetBase, type: z.literal('search'), settings: searchSettings.prefault({}) }),
   z.strictObject({ ...widgetBase, type: z.literal('notes'), settings: notesSettings.prefault({}) }),
+  z.strictObject({ ...widgetBase, type: z.literal('status'), settings: statusSettings.prefault({}) }),
 ]);
 
 export const categoriesFileSchema = z.strictObject({ categories: z.array(categorySchema).min(1).max(50) });
@@ -97,6 +164,9 @@ export type Widget = z.infer<typeof widgetSchema>;
 export type WidgetType = Widget['type'];
 export type Bookmark = z.infer<typeof bookmarkSchema>;
 export type Feed = z.infer<typeof feedSchema>;
+export type Rule = z.infer<typeof ruleSchema>;
+export type Route = z.infer<typeof routeSchema>;
+export type Check = z.infer<typeof checkSchema>;
 
 export interface ConfigBundle {
   settings: Settings;

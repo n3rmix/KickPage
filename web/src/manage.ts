@@ -46,6 +46,42 @@ export function addFeedDialog(widgetId = ''): void {
   });
 }
 
+interface BookmarkImport extends AppState {
+  summary: { links: number; widgets: number; skipped: number; duplicates: number };
+}
+
+export function importBookmarksDialog(): void {
+  const targets = ui.data.widgets.filter((w) => w.type === 'bookmarks').map((w): [string, string] => [w.id, w.title]);
+  openForm({
+    title: 'Import bookmarks',
+    submitLabel: 'Import',
+    fields: [
+      {
+        name: 'html',
+        label: 'Browser bookmarks file (HTML)',
+        type: 'file',
+        accept: '.html,.htm,text/html',
+        required: true,
+        hint: 'Export it from Chrome, Edge, Firefox or Safari (Bookmarks manager → Export).',
+      },
+      { name: 'widget_id', label: 'Import into', type: 'select', value: '', options: [['', 'New widgets, one per folder'], ...targets] },
+      { name: 'category_id', label: 'Category for new widgets', type: 'select', value: currentCategory(), options: categoryOptions(), showIf: (v) => !v.widget_id },
+    ],
+    onSubmit: async (values) => {
+      const result = await api<BookmarkImport>('POST', '/api/bookmarks/import', values);
+      setState(result);
+      const { links, widgets, skipped, duplicates } = result.summary;
+      const notes = [skipped && `${skipped} unsupported link(s) skipped (such as javascript: or browser pages)`, duplicates && `${duplicates} duplicate(s) skipped`].filter(Boolean);
+      openForm({
+        title: `Imported ${links} bookmark${links === 1 ? '' : 's'}`,
+        message: [widgets ? `Created ${widgets} widget${widgets === 1 ? '' : 's'}.` : 'Added to the widget.', ...notes].join('\n'),
+        submitLabel: 'OK',
+        onSubmit: () => {},
+      });
+    },
+  });
+}
+
 export function addWidgetDialog(): void {
   openForm({
     title: 'Add widget',
@@ -80,6 +116,8 @@ export function addWidgetDialog(): void {
 export function editWidgetDialog(widget: Widget): void {
   const revision = ui.data.revision;
   const search = widget.type === 'search' ? widget.settings : null;
+  const rss = widget.type === 'rss' ? widget.settings : null;
+  const status = widget.type === 'status' ? widget.settings : null;
   openForm({
     title: 'Edit widget',
     fields: [
@@ -92,6 +130,8 @@ export function editWidgetDialog(widget: Widget): void {
             { name: 'placeholder', label: 'Placeholder', value: search.placeholder },
           ]
         : []),
+      ...(status ? [{ name: 'interval_seconds', label: 'Check every (seconds)', type: 'number' as const, value: status.interval_seconds, min: 10, max: 3600, required: true }] : []),
+      ...(rss ? [{ name: 'hide_read', label: 'Hide articles I have read', type: 'checkbox' as const, value: rss.hide_read }] : []),
     ],
     onSubmit: async (v) => {
       setState(
@@ -103,6 +143,8 @@ export function editWidgetDialog(widget: Widget): void {
             category_id: v.category_id,
             span: Number(v.span),
             ...(search ? { settings: { url_template: v.url_template, placeholder: v.placeholder } } : {}),
+            ...(rss ? { settings: { hide_read: v.hide_read === 'true' } } : {}),
+            ...(status ? { settings: { interval_seconds: Number(v.interval_seconds) } } : {}),
           },
           revision,
         ),

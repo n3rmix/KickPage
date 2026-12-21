@@ -7,7 +7,12 @@ widgets:
     span: 3
     settings:
       url_template: "https://duckduckgo.com/?q=%s"
-      placeholder: Search the web
+      placeholder: Search the web, or try "gh fastify" or CVE-2024-3400
+      routes:
+        - { name: YouTube, prefix: yt, url_template: "https://www.youtube.com/results?search_query=%s" }
+        - { name: GitHub, prefix: gh, url_template: "https://github.com/search?q=%s" }
+        - { name: Wikipedia, prefix: w, url_template: "https://en.wikipedia.org/w/index.php?search=%s" }
+        - { name: NVD, pattern: "^CVE-\\d{4}-\\d{4,}$", transform: upper, url_template: "https://nvd.nist.gov/vuln/detail/%s" }
 
   - id: links-daily
     type: bookmarks
@@ -29,6 +34,19 @@ widgets:
       feeds:
         - { name: Hacker News, feed_url: "https://hnrss.org/frontpage", max_items: 6 }
         - { name: BBC Technology, feed_url: "https://feeds.bbci.co.uk/news/technology/rss.xml", max_items: 6 }
+      rules:
+        - { match: "sponsored", action: hide }
+
+  - id: status-main
+    type: status
+    title: Status
+    category_id: home
+    order: 8
+    settings:
+      interval_seconds: 60
+      checks:
+        - { name: GitHub, type: http, url: "https://github.com" }
+        - { name: Cloudflare DNS, type: tcp, host: 1.1.1.1, port: 53 }
 
   - id: welcome-notes
     type: notes
@@ -47,6 +65,10 @@ widgets:
         - { name: Krebs on Security, feed_url: "https://krebsonsecurity.com/feed/" }
         - { name: CISA Advisories, feed_url: "https://www.cisa.gov/cybersecurity-advisories/all.xml", refresh_interval_override: 60 }
         - { name: BleepingComputer, feed_url: "https://www.bleepingcomputer.com/feed/" }
+      rules:
+        - { match: "CVE-\\d{4}-\\d{4,}", regex: true, label: CVE }
+        - { match: ransomware }
+        - { match: "zero-day" }
 
   - id: links-security
     type: bookmarks

@@ -7,14 +7,15 @@
 #   HOST=127.0.0.1 ./start.sh   # this machine only
 #   ./start.sh --help
 #
-# KickPage has no login: on a shared network, anyone who can reach the port can change it.
+# Without a password (npm run hash-password, then put it in .env), anyone who can reach the
+# port can change everything.
 #
-# The environment variables from the README (PORT, HOST, CONFIG_DIR, ALLOWED_HOSTS,
-# ALLOW_PRIVATE_RSS_URLS) are passed through to the server.
+# Settings come from the environment and from a ".env" file next to this script (see
+# .env.example); the environment wins. See the README for the list of variables.
 
 set -euo pipefail
 
-usage() { sed -n '2,14s/^# \{0,1\}//p' "$0"; }
+usage() { sed '/^#/!q' "$0" | sed '1d; s/^# \{0,1\}//'; }
 
 PORT="${PORT:-8080}"
 while [[ $# -gt 0 ]]; do
@@ -68,7 +69,7 @@ fi
 mkdir -p "$RUN_DIR"
 [[ -f "$LOG_FILE" ]] && mv -f "$LOG_FILE" "$LOG_FILE.1" # keep the previous run's log
 
-KICKPAGE_BACKGROUND=1 node "$SERVER" >"$LOG_FILE" 2>&1 </dev/null &
+KICKPAGE_BACKGROUND=1 node --env-file-if-exists="$DIR/.env" "$SERVER" >"$LOG_FILE" 2>&1 </dev/null &
 pid=$!
 echo "$pid" >"$PID_FILE"
 
@@ -83,7 +84,12 @@ for _ in $(seq 1 100); do
         const lan = nets.filter((n) => n.family === "IPv4" && !n.internal).map((n) => n.address);
         for (const host of ["localhost", ...lan]) console.log(`  http://${host}:${port}`);
       '
-      echo "No login: anyone who can reach this port can read and change everything."
+      if grep -q '^Login: required' "$LOG_FILE"; then
+        echo "Login: required."
+      else
+        echo "No login: anyone who can reach this port can read and change everything."
+        echo "Set a password with: npm run hash-password"
+      fi
     else
       echo "$(grep '^KickPage listening' "$LOG_FILE") (PID $pid)"
     fi

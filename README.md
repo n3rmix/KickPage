@@ -98,9 +98,9 @@ Needs Node 22.18 or newer (on Ubuntu, see [Requirements](#requirements-ubuntu)).
 ./stop.sh
 ```
 
-**`start.sh` listens on all IP addresses**, so other devices on your network can open KickPage, and,
-because there is no login, change it too (see [Security](#security)). `HOST=127.0.0.1 ./start.sh` keeps it
-to this machine.
+**`start.sh` listens on all IP addresses**, so other devices on your network can open KickPage. Without a
+password they can change it too, so [set one](#login) first (see [Security](#security)).
+`HOST=127.0.0.1 ./start.sh` keeps it to this machine.
 
 `start.sh` installs and builds when needed, keeps running after you close the terminal, and writes to
 `.run/kickpage.log` (the previous run is kept as `kickpage.log.1`). It does not start again after a
@@ -126,13 +126,40 @@ Checks: `npm test` and `npm run typecheck`.
 | `CONFIG_DIR` | `./config` | Where all state lives |
 | `ALLOW_PRIVATE_RSS_URLS` | `false` | `true` lets feeds point at loopback/private/link-local addresses |
 | `ALLOWED_HOSTS` | unset | Comma-separated `Host` header allow-list, e.g. `localhost:8080,kickpage.lan` |
+| `KICKPAGE_PASSWORD_HASH` | unset | Turns the [login](#login) on. Create it with `npm run hash-password` |
+| `KICKPAGE_PASSWORD` | unset | Simpler alternative to the hash (plain text in the environment) |
+| `KICKPAGE_SESSION_SECRET` | random per start | Long random string; keeps people signed in across restarts |
+| `KICKPAGE_SESSION_DAYS` | `30` | How long a sign-in lasts |
+| `TRUST_PROXY` | `false` | `true` behind a reverse proxy that sets `X-Forwarded-For`/`-Proto` (login rate limit, `Secure` cookie) |
+| `STATUS_ALLOW_CIDRS` | unset | Private networks the [status widget](#status-checks) may check, e.g. `192.168.0.0/16,10.0.0.5` |
+
+`start.sh` also reads a `.env` file next to it (copy `.env.example`); variables already in the environment
+win. With Docker Compose, a `.env` file next to `docker-compose.yml` fills in the `${...}` values there.
+
+## Login
+
+Optional, and off until you set a password:
+
+```sh
+npm run hash-password        # asks for a password, prints KICKPAGE_PASSWORD_HASH=...
+```
+
+Put that line in `.env` and restart (`./stop.sh && ./start.sh`). Visitors then get a sign-in dialog and every
+API call except `/api/health` needs a session. Sessions are signed cookies (`HttpOnly`, `SameSite=Lax`, and
+`Secure` over HTTPS) lasting `KICKPAGE_SESSION_DAYS`. After 5 wrong passwords an address is locked out for
+15 minutes. **Log out** is in the **Data** menu.
+
+The password and the session secret live in the environment, not in `config/`, because `config/` is what you
+back up and may commit. Without `KICKPAGE_SESSION_SECRET`, everyone is signed out when the server restarts.
+The login does not encrypt traffic: over plain `http` on an untrusted network, put a TLS-terminating reverse
+proxy in front (and set `TRUST_PROXY=true`).
 
 ## Security
 
-**There is no login.** Anyone who can reach the port can read and change everything. `start.sh` listens
-on all addresses, so use it only on networks you trust, or restrict access with a firewall. Compose and
-`npm start` stay on `127.0.0.1`. Do not expose the port to the internet without a reverse proxy that
-adds authentication; `ALLOWED_HOSTS` additionally limits which host names are accepted.
+**Without a [password](#login), anyone who can reach the port can read and change everything.**
+`start.sh` listens on all addresses, so set a password or use it only on networks you trust, or restrict
+access with a firewall. Compose and `npm start` stay on `127.0.0.1`. Do not expose the port to the internet
+without a password and a TLS reverse proxy; `ALLOWED_HOSTS` additionally limits which host names are accepted.
 
 Built in:
 
@@ -142,6 +169,11 @@ Built in:
 - Feed content is reduced to plain text on the server and inserted as text in the browser.
   DTD entities are never expanded. Notes markdown is sanitized with DOMPurify. A CSP blocks inline scripts.
 - Writes require a custom header, so other websites cannot post to your instance.
+- Your own watchlist and search patterns run in a sandbox with a time limit, so a pattern that would hang
+  (such as `(a+)+$`) is cut off and reported instead of freezing the server.
+- Status checks only reach public addresses unless you list private networks in `STATUS_ALLOW_CIDRS`.
+  Allow only what you want monitored: the checks run from the server, and a listed network is then
+  reachable through it (an HTTP check does not follow redirects and never shows the response body).
 
 Site favicons are loaded by your browser straight from each bookmarked site. Set `show_favicons: false`
 to turn that off. Note images in markdown are loaded from wherever they point.
@@ -184,7 +216,7 @@ categories:
 ```yaml
 widgets:
   - id: news-security
-    type: rss              # bookmarks | rss | search | notes
+    type: rss              # bookmarks | rss | search | notes | status
     title: Security news
     category_id: security
     order: 4               # position in the grid
@@ -200,11 +232,48 @@ widgets:
 | Type | `settings` |
 | --- | --- |
 | `bookmarks` | `links: [{ title, url, description?, icon? }]` (icon: emoji or image URL) |
-| `rss` | `feeds: [{ name, feed_url, max_items?, refresh_interval_override? }]` |
-| `search` | `url_template` (contains `%s`), `placeholder?` |
+| `rss` | `feeds: [{ name, feed_url, max_items?, refresh_interval_override? }]`, `rules?: [{ match, regex?, action?, label? }]`, `hide_read?` |
+| `search` | `url_template` (contains `%s`), `placeholder?`, `routes?: [{ name, prefix \| pattern, transform?, url_template }]` |
+| `status` | `interval_seconds?` (10 to 3600, default 60), `checks: [{ name, type: http, url, expect_status? } \| { name, type: tcp, host, port }]` |
 | `notes` | none; text is in `notes/<widget_id>.md` |
 
-`config/cache/` holds fetched feeds. It is safe to delete.
+`config/cache/` holds fetched feeds. It is safe to delete. `config/state/` holds which articles you have
+read (`read.json`). It is not in git, but it is in the backup.
+
+### Watchlist and read tracking
+
+Each RSS widget can have rules. A rule matches the title and summary of an article, as plain text
+(case-insensitive) or as a regular expression (`regex: true`). `action: highlight` (the default) marks the
+article and shows the rule's `label` as a badge; `action: hide` removes it, and the widget says how many were
+hidden. Rules apply before the per-feed `max_items` limit, so a hidden article does not use up a slot.
+
+```yaml
+rules:
+  - { match: "CVE-\\d{4}-\\d{4,}", regex: true, label: CVE }
+  - { match: sponsored, action: hide }
+```
+
+Opening an article, or the `✓` button, marks it read (`↺` marks it unread again). A chip in the widget header
+counts the unread ones, **Mark all read** clears them, and `hide_read: true` (checkbox in the widget's edit
+dialog) hides what you have read. A pattern that is invalid or too slow is reported in the widget and skipped.
+
+### Search shortcuts
+
+A search widget can send a query to another site by keyword (`gh fastify`, with `prefix: gh`) or by what the
+query looks like (`pattern: "^CVE-\\d{4}-\\d{4,}$"`). The first matching route wins; `transform` can upper- or
+lowercase the query for the target, and the search box shows `→ Name` while you type. Anything else uses the
+widget's own `url_template`.
+
+### Status checks
+
+A status widget shows whether things are up: an `http` check is up when it answers with the expected status
+(by default 200 to 399, so a redirect counts as up and is not followed; list `expect_status` codes to change that), a `tcp` check is up when the port accepts a
+connection. Each row shows the time it responded and how long it has been in its current state. Results are
+cached for `interval_seconds` and shared by everyone viewing; **Check now** forces a refresh (at most one per
+5 seconds).
+
+By default only public addresses can be checked. To watch machines on your LAN, list their networks on the
+server: `STATUS_ALLOW_CIDRS=192.168.1.0/24,10.0.0.5`.
 
 ## Using it
 
@@ -213,6 +282,10 @@ widgets:
 - **Edit mode**: add, edit and delete categories, widgets, links and feeds. Drag a widget by its title bar
   to reorder it, or drop it on a category tab to move it. `↑`/`↓` do the same from the keyboard, and the
   `1×` button cycles the width.
+- **Data menu**: import a browser bookmarks file (Chrome, Firefox, Edge and Safari exports; each folder
+  becomes a widget, or choose an existing widget), export your bookmarks (same format, importable
+  anywhere) or your feeds (OPML), download a backup, and log out. Links with unsafe schemes such as
+  `javascript:` are skipped and counted, duplicates are dropped.
 - **Shortcuts**: `/` search, `e` edit mode, `t` terminal theme, `0`–`9` categories.
 - **Notes** are Markdown files. **Write** opens an editor with a toolbar for bold, italic, strikethrough,
   headings, bulleted, numbered and check lists, quotes, code and links. Select text first, or click with
@@ -229,7 +302,14 @@ blinking cursor and drag animation.
 
 ## Backup and restore
 
-Back up the `config` directory (the cache is optional):
+**Data → Download backup** gives a zip of your YAML files, notes and read state. To restore it, stop the app
+and unpack it over `config` (there is no restore button):
+
+```sh
+unzip -o kickpage-backup.zip -d config
+```
+
+Or back up the whole `config` directory yourself (the cache is optional):
 
 ```sh
 tar czf kickpage-backup.tgz --exclude=config/cache config

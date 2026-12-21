@@ -7,6 +7,8 @@ export const ui = {
   data: null as unknown as AppState,
   category: 'all',
   editing: false,
+  /** True when the server asks for a password. */
+  authRequired: false,
 };
 
 let render: () => void = () => {};

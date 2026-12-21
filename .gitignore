@@ -1,6 +1,8 @@
 node_modules
 dist
 config/cache/
+config/state/
 .run/
 *.tmp
 .DS_Store
+.env

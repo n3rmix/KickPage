@@ -17,13 +17,23 @@ try {
     allowedHosts: process.env.ALLOWED_HOSTS?.split(',')
       .map((h) => h.trim().toLowerCase())
       .filter(Boolean),
+    auth: {
+      passwordHash: process.env.KICKPAGE_PASSWORD_HASH || undefined,
+      password: process.env.KICKPAGE_PASSWORD || undefined,
+      secret: process.env.KICKPAGE_SESSION_SECRET || undefined,
+      sessionDays: Number(process.env.KICKPAGE_SESSION_DAYS) || undefined,
+    },
+    trustProxy: process.env.TRUST_PROXY === 'true',
+    statusAllow: process.env.STATUS_ALLOW_CIDRS?.split(','),
   });
   await app.listen({ port, host });
   console.log(`KickPage listening on http://${host.includes(':') ? `[${host}]` : host}:${port}`);
+  const loginOn = Boolean(process.env.KICKPAGE_PASSWORD_HASH || process.env.KICKPAGE_PASSWORD);
+  console.log(loginOn ? 'Login: required' : 'Login: off (anyone who can reach this port can change everything)');
   for (const signal of ['SIGINT', 'SIGTERM'] as const) {
     process.once(signal, () => void app.close().then(() => process.exit(0)));
   }
 } catch (error) {
-  console.error(error instanceof ConfigError ? `Invalid configuration:\n${error.message}` : error);
+  console.error(error instanceof ConfigError ? `Invalid configuration:\n${error.message}` : error instanceof Error && /STATUS_ALLOW_CIDRS/.test(error.message) ? error.message : error);
   process.exit(1);
 }

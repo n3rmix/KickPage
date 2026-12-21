@@ -35,6 +35,8 @@ export class ConfigStore {
   readonly dir: string;
   readonly notesDir: string;
   readonly cacheDir: string;
+  /** Small pieces of your own state, such as read markers. Included in backups. */
+  readonly stateDir: string;
   /** Set when the files on disk are invalid; the last good config stays in use. */
   error: string | null = null;
   revision = '';
@@ -47,6 +49,7 @@ export class ConfigStore {
     this.dir = dir;
     this.notesDir = join(dir, 'notes');
     this.cacheDir = join(dir, 'cache');
+    this.stateDir = join(dir, 'state');
   }
 
   get data(): ConfigBundle {
@@ -58,6 +61,7 @@ export class ConfigStore {
   async init(): Promise<void> {
     await mkdir(this.notesDir, { recursive: true });
     await mkdir(this.cacheDir, { recursive: true });
+    await mkdir(this.stateDir, { recursive: true });
     for (const section of SECTIONS) {
       const path = join(this.dir, FILES[section]);
       try {

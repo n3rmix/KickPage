@@ -193,3 +193,18 @@ export function parseOpml(xml: string): { name: string; url: string }[] {
   walk(list(body.outline), 0);
   return found;
 }
+
+const escapeXml = (value: string) => value.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
+export function buildOpml(groups: { title: string; feeds: { name: string; url: string }[] }[]): string {
+  const lines = ['<?xml version="1.0" encoding="UTF-8"?>', '<opml version="2.0">', '  <head><title>KickPage feeds</title></head>', '  <body>'];
+  for (const group of groups) {
+    lines.push(`    <outline text="${escapeXml(group.title)}" title="${escapeXml(group.title)}">`);
+    for (const feed of group.feeds) {
+      lines.push(`      <outline type="rss" text="${escapeXml(feed.name)}" title="${escapeXml(feed.name)}" xmlUrl="${escapeXml(feed.url)}"/>`);
+    }
+    lines.push('    </outline>');
+  }
+  lines.push('  </body>', '</opml>', '');
+  return lines.join('\n');
+}

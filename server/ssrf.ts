@@ -3,6 +3,7 @@ import { lookup as dnsLookup } from 'node:dns/promises';
 import { request as httpRequest } from 'node:http';
 import type { IncomingHttpHeaders, IncomingMessage } from 'node:http';
 import { request as httpsRequest } from 'node:https';
+import type { RequestOptions as HttpsRequestOptions } from 'node:https';
 import { BlockList, isIP } from 'node:net';
 import type { LookupFunction } from 'node:net';
 import { Writable } from 'node:stream';
@@ -63,8 +64,15 @@ export interface FetchOptions {
   headers?: Record<string, string>;
   /** Set by ALLOW_PRIVATE_RSS_URLS=true. */
   allowPrivate?: boolean;
-  /** Address policy, replaceable in tests. */
+  /** Address policy, replaceable in tests and for status checks. */
   isAllowed?: (ip: string) => boolean;
+  method?: 'GET' | 'HEAD';
+  /** false: return the status and headers only, without downloading the body. */
+  readBody?: boolean;
+  /** 0 returns a redirect response as it is. Default 5. */
+  maxRedirects?: number;
+  /** Accept self-signed certificates (status checks of internal services). */
+  insecureTls?: boolean;
 }
 
 export interface FetchResult {
@@ -74,7 +82,7 @@ export interface FetchResult {
   url: string;
 }
 
-const BLOCKED = 'Blocked: the URL points to a loopback, link-local or private address';
+export const BLOCKED = 'Blocked: the URL points to a loopback, link-local or private address';
 
 export function parseHttpUrl(value: string): URL {
   let url: URL;
@@ -93,7 +101,7 @@ export function parseHttpUrl(value: string): URL {
  * DNS lookup that rejects non-public answers. It runs as the socket connects, so the
  * address that was checked is the address that gets used (no DNS-rebinding window).
  */
-function guardedLookup(isAllowed: (ip: string) => boolean): LookupFunction {
+export function guardedLookup(isAllowed: (ip: string) => boolean): LookupFunction {
   return (hostname, options, callback) => {
     dnsLookup(hostname, { ...options, all: true }).then(
       (addresses) => {
@@ -117,16 +125,15 @@ function send(url: URL, options: FetchOptions, signal: AbortSignal): Promise<Inc
   if (isIP(host) && !isAllowed(host)) return Promise.reject(new FetchError(BLOCKED));
 
   return new Promise((resolve, reject) => {
-    const request = (url.protocol === 'https:' ? httpsRequest : httpRequest)(
-      url,
-      {
-        agent: false,
-        signal,
-        lookup: guardedLookup(isAllowed),
-        headers: { 'user-agent': 'KickPage/1.0 (feed reader)', 'accept-encoding': 'gzip, deflate, br', ...options.headers },
-      },
-      resolve,
-    );
+    const requestOptions: HttpsRequestOptions = {
+      agent: false,
+      signal,
+      method: options.method ?? 'GET',
+      lookup: guardedLookup(isAllowed),
+      headers: { 'user-agent': 'KickPage/1.0 (feed reader)', 'accept-encoding': 'gzip, deflate, br', ...options.headers },
+      ...(options.insecureTls ? { rejectUnauthorized: false } : {}),
+    };
+    const request = (url.protocol === 'https:' ? httpsRequest : httpRequest)(url, requestOptions, resolve);
     request.on('error', reject);
     request.end();
   });
@@ -167,17 +174,18 @@ export async function safeFetch(target: string, options: FetchOptions): Promise<
   let response: IncomingMessage | undefined;
 
   try {
-    for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+    const maxRedirects = options.maxRedirects ?? MAX_REDIRECTS;
+    for (let hop = 0; hop <= maxRedirects; hop++) {
       response = await send(url, options, signal);
       const status = response.statusCode ?? 0;
       const location = response.headers.location;
 
-      if ([301, 302, 303, 307, 308].includes(status) && location) {
+      if (maxRedirects > 0 && [301, 302, 303, 307, 308].includes(status) && location) {
         response.destroy();
         url = parseHttpUrl(new URL(location, url).href); // every hop is re-checked
         continue;
       }
-      const body = status >= 200 && status < 300 ? await readBody(response, options.maxBytes ?? MAX_RESPONSE_BYTES, signal) : Buffer.alloc(0);
+      const body = options.readBody !== false && status >= 200 && status < 300 ? await readBody(response, options.maxBytes ?? MAX_RESPONSE_BYTES, signal) : Buffer.alloc(0);
       return { status, headers: response.headers, body, url: url.href };
     }
     throw new FetchError('Too many redirects');

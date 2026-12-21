@@ -16,6 +16,9 @@ export class ApiError extends Error {
   }
 }
 
+let onUnauthorized: () => void = () => {};
+export const setUnauthorizedHandler = (handler: () => void) => (onUnauthorized = handler);
+
 export async function api<T = AppState>(method: string, path: string, body?: unknown, revision?: string): Promise<T> {
   const headers: Record<string, string> = { 'x-kickpage': '1' };
   if (body !== undefined) headers['content-type'] = 'application/json';
@@ -30,6 +33,7 @@ export async function api<T = AppState>(method: string, path: string, body?: unk
     throw new ApiError(0, 'Cannot reach the KickPage server');
   });
   const data = await response.json().catch(() => ({}));
+  if (response.status === 401 && path !== '/api/login') onUnauthorized();
   if (!response.ok) throw new ApiError(response.status, data.error ?? `HTTP ${response.status}`);
   return data as T;
 }

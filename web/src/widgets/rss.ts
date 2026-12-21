@@ -1,4 +1,4 @@
-import type { Feed, Widget } from '../../../server/schema.ts';
+import type { Feed, Rule, Widget } from '../../../server/schema.ts';
 import { api } from '../api.ts';
 import { change, setState, ui } from '../context.ts';
 import { openForm } from '../dialogs.ts';
@@ -12,10 +12,16 @@ interface Item {
   published: string | null;
   snippet: string;
   source: string;
+  key: string;
+  read: boolean;
+  matches: string[];
 }
 interface FeedData {
   feeds: { name: string; feed_url: string; error: string | null; fetched_at: string | null }[];
   items: Item[];
+  unread: number;
+  hidden: number;
+  broken_rules: string[];
 }
 interface Cached {
   key: string;
@@ -30,49 +36,127 @@ const STALE_MS = 60_000;
 
 export const clearFeedCache = () => cache.clear();
 
-function content(entry: Cached): HTMLElement[] {
+const card = (id: string) => document.querySelector(`[data-id="${id}"]`);
+
+/** The "n new" counter in the widget header. */
+function updateChip(id: string): void {
+  const chip = card(id)?.querySelector<HTMLElement>('.unread-chip');
+  const unread = cache.get(id)?.data?.items.filter((item) => !item.read).length ?? 0;
+  if (chip) {
+    chip.hidden = unread === 0;
+    chip.textContent = `${unread} new`;
+  }
+}
+
+/** Updates read state in memory and on screen without redrawing (keeps the list's scroll position). */
+function applyRead(widgetId: string, keys: string[], read: boolean): void {
+  const entry = cache.get(widgetId);
+  for (const item of entry?.data?.items ?? []) if (keys.includes(item.key)) item.read = read;
+  for (const key of keys) {
+    const row = card(widgetId)?.querySelector<HTMLElement>(`[data-key="${key}"]`);
+    if (!row) continue;
+    row.classList.toggle('read', read);
+    const toggle = row.querySelector<HTMLButtonElement>('.read-toggle');
+    if (toggle) {
+      toggle.textContent = read ? '↺' : '✓';
+      toggle.setAttribute('aria-label', read ? 'Mark as unread' : 'Mark as read');
+      toggle.title = toggle.getAttribute('aria-label')!;
+    }
+  }
+  updateChip(widgetId);
+}
+
+function setRead(widgetId: string, keys: string[], read: boolean): void {
+  applyRead(widgetId, keys, read);
+  api('POST', `/api/widgets/${widgetId}/read`, { keys, read }).catch((error: Error) => {
+    applyRead(widgetId, keys, !read);
+    toast(`Could not save read state: ${error.message}`);
+  });
+}
+
+export async function markAllRead(widget: RssWidget): Promise<void> {
+  try {
+    const entry = cache.get(widget.id) ?? { key: '', at: 0 };
+    entry.data = await api<FeedData>('POST', `/api/widgets/${widget.id}/read-all`);
+    entry.at = Date.now();
+    cache.set(widget.id, entry);
+    paint(widget.id);
+  } catch (error) {
+    toast((error as Error).message);
+  }
+}
+
+function content(widget: RssWidget, entry: Cached): HTMLElement[] {
   if (!entry.data) return [h('p', { class: 'muted text-sm' }, entry.failure ?? 'Loading…')];
-  const errors = entry.data.feeds
-    .filter((f) => f.error)
-    .map((f) =>
-      h(
-        'p',
-        { class: 'badge-error' },
-        h('strong', {}, f.name),
-        ` ${f.error}${f.fetched_at ? ` (showing items from ${relativeTime(f.fetched_at)})` : ''}`,
+  const notices = [
+    ...entry.data.feeds
+      .filter((f) => f.error)
+      .map((f) =>
+        h(
+          'p',
+          { class: 'badge-error' },
+          h('strong', {}, f.name),
+          ` ${f.error}${f.fetched_at ? ` (showing items from ${relativeTime(f.fetched_at)})` : ''}`,
+        ),
       ),
-    );
+    ...entry.data.broken_rules.map((rule) => h('p', { class: 'badge-error' }, `Rule “${rule}” took too long and was skipped.`)),
+  ];
+
   const items = entry.data.items.map((item) =>
     h(
       'li',
-      { class: 'article' },
-      item.link
-        ? h('a', { class: 'article-title', href: item.link, target: '_blank', rel: 'noopener noreferrer' }, item.title)
-        : h('span', { class: 'article-title' }, item.title),
+      { class: `article${item.read ? ' read' : ''}${item.matches.length ? ' hit' : ''}`, 'data-key': item.key },
+      h(
+        'div',
+        { class: 'article-head' },
+        item.link
+          ? h('a', {
+              class: 'article-title',
+              href: item.link,
+              target: '_blank',
+              rel: 'noopener noreferrer',
+              onclick: () => setRead(widget.id, [item.key], true),
+              onauxclick: () => setRead(widget.id, [item.key], true), // middle click
+            }, item.title)
+          : h('span', { class: 'article-title' }, item.title),
+        button(item.read ? '↺' : '✓', (event) => {
+          const row = (event.currentTarget as HTMLElement).closest<HTMLElement>('[data-key]')!;
+          setRead(widget.id, [item.key], !row.classList.contains('read'));
+        }, {
+          class: 'read-toggle',
+          'aria-label': item.read ? 'Mark as unread' : 'Mark as read',
+          title: item.read ? 'Mark as unread' : 'Mark as read',
+        }),
+      ),
       h(
         'div',
         { class: 'muted text-xs' },
         item.source,
         item.published && ' · ',
         item.published && h('time', { datetime: item.published, 'data-time': item.published }, relativeTime(item.published)),
+        ...item.matches.map((label) => h('span', { class: 'match' }, label)),
       ),
       item.snippet && h('p', { class: 'snippet' }, item.snippet),
     ),
   );
-  return [
-    ...errors,
+  const output: HTMLElement[] = [
+    ...notices,
     items.length ? h('ul', { class: 'articles' }, ...items) : h('p', { class: 'muted text-sm' }, 'No articles.'),
   ];
+  if (entry.data.hidden > 0) output.push(h('p', { class: 'muted mt-1 text-xs' }, `${entry.data.hidden} hidden by your rules`));
+  return output;
 }
 
 function paint(id: string): void {
   const entry = cache.get(id);
-  const target = document.querySelector(`[data-id="${id}"] .rss-content`);
-  if (entry && target) target.replaceChildren(...content(entry));
+  const widget = ui.data.widgets.find((w) => w.id === id);
+  const target = card(id)?.querySelector('.rss-content');
+  if (entry && target && widget?.type === 'rss') target.replaceChildren(...content(widget, entry));
+  updateChip(id);
 }
 
 export async function loadFeeds(widget: RssWidget, force = false): Promise<void> {
-  const key = JSON.stringify(widget.settings.feeds);
+  const key = JSON.stringify([widget.settings.feeds, widget.settings.rules, widget.settings.hide_read]);
   let entry = cache.get(widget.id);
   if (!entry || entry.key !== key) cache.set(widget.id, (entry = { key, at: 0, data: entry?.data }));
   if (entry.busy || (!force && Date.now() - entry.at < STALE_MS)) return;
@@ -121,15 +205,38 @@ function feedForm(widget: RssWidget, index: number): void {
   });
 }
 
+function ruleForm(widget: RssWidget, index: number | null): void {
+  const revision = ui.data.revision;
+  const current = index === null ? null : widget.settings.rules[index];
+  openForm({
+    title: current ? 'Edit rule' : 'Add watchlist rule',
+    fields: [
+      { name: 'match', label: 'Text to look for', value: current?.match, required: true, placeholder: 'ransomware, or CVE-\\d{4}-\\d+', hint: 'Checked against the title and the summary, ignoring case.' },
+      { name: 'regex', label: 'Regular expression', type: 'checkbox', value: current?.regex ?? false },
+      { name: 'action', label: 'When it matches', type: 'select', value: current?.action ?? 'highlight', options: [['highlight', 'Highlight the article'], ['hide', 'Hide the article']] },
+      { name: 'label', label: 'Badge text (optional)', value: current?.label, hint: 'Shown next to highlighted articles. Defaults to the text above.' },
+    ],
+    onSubmit: async (values) => {
+      const rules = [...widget.settings.rules];
+      rules[index ?? rules.length] = { match: values.match, regex: values.regex === 'true', action: values.action as Rule['action'], label: values.label };
+      setState(await api('PATCH', `/api/widgets/${widget.id}`, { settings: { rules } }, revision));
+    },
+  });
+}
+
 function sources(widget: RssWidget, addFeed: (widgetId: string) => void): HTMLElement {
-  const { feeds } = widget.settings;
-  const remove = (feed: Feed, index: number) =>
-    openForm({
-      title: `Remove “${feed.name}”?`,
-      submitLabel: 'Remove',
-      onSubmit: () =>
-        change('PATCH', `/api/widgets/${widget.id}`, { settings: { feeds: feeds.filter((_, i) => i !== index) } }, ui.data.revision),
-    });
+  const { feeds, rules } = widget.settings;
+  const confirmRemove = (title: string, apply: () => Promise<void>) =>
+    openForm({ title, submitLabel: 'Remove', onSubmit: apply });
+  const removeFeed = (feed: Feed, index: number) =>
+    confirmRemove(`Remove “${feed.name}”?`, () =>
+      change('PATCH', `/api/widgets/${widget.id}`, { settings: { feeds: feeds.filter((_, i) => i !== index) } }, ui.data.revision),
+    );
+  const removeRule = (rule: Rule, index: number) =>
+    confirmRemove(`Remove rule “${rule.match}”?`, () =>
+      change('PATCH', `/api/widgets/${widget.id}`, { settings: { rules: rules.filter((_, i) => i !== index) } }, ui.data.revision),
+    );
+
   return h(
     'div',
     { class: 'sources' },
@@ -141,23 +248,38 @@ function sources(widget: RssWidget, addFeed: (widgetId: string) => void): HTMLEl
           'li',
           { class: 'row' },
           h('span', { class: 'truncate text-sm', title: feed.feed_url }, feed.name),
-          h('span', { class: 'row-tools' }, button('Edit', () => feedForm(widget, index)), button('Del', () => remove(feed, index))),
+          h('span', { class: 'row-tools' }, button('Edit', () => feedForm(widget, index)), button('Del', () => removeFeed(feed, index))),
         ),
       ),
     ),
     button('+ Add feed', () => addFeed(widget.id), { class: 'mt-2' }),
+    h('h3', { class: 'muted mt-3 text-xs font-semibold uppercase' }, 'Watchlist rules'),
+    h(
+      'ul',
+      { class: 'rows' },
+      ...rules.map((rule, index) =>
+        h(
+          'li',
+          { class: 'row' },
+          h('span', { class: 'truncate text-sm', title: rule.regex ? 'Regular expression' : 'Text' }, `${rule.action === 'hide' ? 'Hide' : 'Highlight'}: ${rule.match}`),
+          h('span', { class: 'row-tools' }, button('Edit', () => ruleForm(widget, index)), button('Del', () => removeRule(rule, index))),
+        ),
+      ),
+    ),
+    button('+ Add rule', () => ruleForm(widget, null), { class: 'mt-2' }),
   );
 }
 
 export function rssBody(widget: RssWidget, addFeed: (widgetId: string) => void): HTMLElement {
   void loadFeeds(widget);
   const entry = cache.get(widget.id)!;
+  queueMicrotask(() => updateChip(widget.id)); // the card is in the page once this render finishes
   return h(
     'div',
     {},
     ui.editing && sources(widget, addFeed),
     widget.settings.feeds.length
-      ? h('div', { class: 'rss-content' }, ...content(entry))
+      ? h('div', { class: 'rss-content' }, ...content(widget, entry))
       : h('p', { class: 'muted text-sm' }, 'No feeds yet. Use “Add RSS feed”.'),
   );
 }

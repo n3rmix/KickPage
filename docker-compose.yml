@@ -7,10 +7,15 @@ services:
     # Must be able to write to ./config. Override if your user is not 1000:1000.
     user: "${PUID:-1000}:${PGID:-1000}"
     ports:
-      # No built-in login, so this listens on localhost only. See README before widening.
+      # Listens on localhost only. Set a password (README: Login) before widening this.
       - "127.0.0.1:8080:8080"
     environment:
       ALLOW_PRIVATE_RSS_URLS: "false"
+      # Login: put these in a ".env" file next to this one (not in this file). Empty means no login.
+      KICKPAGE_PASSWORD_HASH: "${KICKPAGE_PASSWORD_HASH:-}"
+      KICKPAGE_SESSION_SECRET: "${KICKPAGE_SESSION_SECRET:-}"
+      # STATUS_ALLOW_CIDRS: "192.168.1.0/24"
+      # TRUST_PROXY: "true"
       # ALLOWED_HOSTS: "localhost:8080,kickpage.home.lan"
     volumes:
       - ./config:/app/config

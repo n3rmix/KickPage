@@ -1,7 +1,9 @@
 import Sortable from 'sortablejs';
 import type { Settings, Widget } from '../../server/schema.ts';
-import { api } from './api.ts';
+import { api, setUnauthorizedHandler } from './api.ts';
 import type { AppState } from './api.ts';
+import { openMenu } from './dialogs.ts';
+import { showLogin } from './login.ts';
 import { change, onRender, reload, rerender, setState, ui } from './context.ts';
 import { button, h, relativeTime, toast } from './dom.ts';
 import { THEME_NAMES } from './labels.ts';
@@ -9,8 +11,9 @@ import * as manage from './manage.ts';
 import './styles.css';
 import { bookmarksBody } from './widgets/bookmarks.ts';
 import { clearNotes, flushNotes, notesBody } from './widgets/notes.ts';
-import { clearFeedCache, loadFeeds, rssBody } from './widgets/rss.ts';
+import { clearFeedCache, loadFeeds, markAllRead, rssBody } from './widgets/rss.ts';
 import { searchBody } from './widgets/search.ts';
+import { loadStatus, statusBody } from './widgets/status.ts';
 
 const $ = (id: string) => document.getElementById(id)!;
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
@@ -63,6 +66,21 @@ async function reloadConfig(): Promise<void> {
   }
 }
 
+async function logout(): Promise<void> {
+  await api('POST', '/api/logout').catch(() => {});
+  location.reload();
+}
+
+function dataMenu(): void {
+  openMenu('Data', [
+    { label: 'Import bookmarks…', hint: 'From a Chrome, Edge, Firefox or Safari export', action: manage.importBookmarksDialog },
+    { label: 'Export bookmarks', hint: 'An HTML file any browser can import', href: '/api/export/bookmarks' },
+    { label: 'Export feeds (OPML)', hint: 'For use in other feed readers', href: '/api/export/opml' },
+    { label: 'Download backup', hint: 'Config, notes and read markers as a zip (not the feed cache)', href: '/api/backup' },
+    ...(ui.authRequired ? [{ label: 'Log out', action: () => void logout() }] : []),
+  ]);
+}
+
 function header(): void {
   const { settings, categories } = ui.data;
   const retro = settings.theme === 'retro-terminal';
@@ -98,6 +116,7 @@ function header(): void {
         'div',
         { class: 'flex flex-wrap items-center gap-2' },
         button('Add RSS feed', () => manage.addFeedDialog()),
+        button('Data', dataMenu, { title: 'Import, export, backup' }),
         button('Reload config', () => void reloadConfig(), { title: 'Re-read the YAML files' }),
         select,
         button('>_', toggleRetro, { 'aria-pressed': String(retro), 'aria-label': 'Toggle retro terminal theme', title: 'Retro terminal (t)' }),
@@ -170,6 +189,8 @@ function body(widget: Widget): HTMLElement {
       return searchBody(widget);
     case 'notes':
       return notesBody(widget);
+    case 'status':
+      return statusBody(widget);
   }
 }
 
@@ -178,6 +199,7 @@ function card(widget: Widget): HTMLElement {
   const tools: HTMLElement[] = [];
   if (widget.type === 'rss') {
     tools.push(
+      button('Mark all read', () => void markAllRead(widget)),
       button('Refresh', async (event) => {
         const control = event.currentTarget as HTMLButtonElement;
         control.disabled = true;
@@ -186,6 +208,7 @@ function card(widget: Widget): HTMLElement {
       }),
     );
   }
+  if (widget.type === 'status') tools.push(button('Check now', () => void loadStatus(widget, true)));
   if (ui.editing) {
     tools.push(
       button('↑', () => moveWidget(widget.id, -1), { 'aria-label': 'Move earlier', 'data-move': '-1' }),
@@ -206,6 +229,7 @@ function card(widget: Widget): HTMLElement {
       { class: 'widget-header' },
       h('h2', { class: 'widget-title' }, widget.title),
       ui.category === 'all' && h('span', { class: 'chip' }, category.name),
+      widget.type === 'rss' && h('span', { class: 'chip unread-chip', hidden: true }),
       h('div', { class: 'widget-tools' }, ...tools),
     ),
     h('div', { class: 'widget-body' }, body(widget)),
@@ -321,10 +345,17 @@ setInterval(() => {
 }, 60_000);
 
 onRender(render);
+setUnauthorizedHandler(showLogin);
 try {
-  const initial = await api('GET', '/api/state');
-  ui.category = location.hash.slice(1) || initial.settings.default_category;
-  setState(initial);
+  const session = await api<{ required: boolean; authenticated: boolean }>('GET', '/api/auth/status');
+  ui.authRequired = session.required;
+  if (session.required && !session.authenticated) {
+    showLogin();
+  } else {
+    const initial = await api('GET', '/api/state');
+    ui.category = location.hash.slice(1) || initial.settings.default_category;
+    setState(initial);
+  }
 } catch (error) {
   toast((error as Error).message);
 }
