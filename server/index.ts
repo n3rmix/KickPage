@@ -1,5 +1,6 @@
 import { resolve } from 'node:path';
 import { buildApp } from './app.ts';
+import { prepareDataDir } from './data-dir.ts';
 import { ConfigError } from './schema.ts';
 
 const root = resolve(import.meta.dirname, '..');
@@ -10,8 +11,18 @@ const host = process.env.HOST || '127.0.0.1';
 if (process.env.KICKPAGE_BACKGROUND === '1') process.on('SIGHUP', () => {});
 
 try {
+  // Your data lives outside the tracked source files (default ./data), so updates never touch it.
+  const explicit = Boolean(process.env.CONFIG_DIR);
+  const configDir = resolve(process.env.CONFIG_DIR || resolve(root, 'data'));
+  const prepared = await prepareDataDir({
+    dir: configDir,
+    exampleDir: resolve(root, 'config.example'),
+    legacyDir: explicit ? undefined : resolve(root, 'config'),
+  });
+  if (prepared) console.log(prepared);
+  console.log(`Data directory: ${configDir}`);
   const app = await buildApp({
-    configDir: resolve(process.env.CONFIG_DIR || resolve(root, 'config')),
+    configDir,
     staticDir: resolve(root, 'dist/web'),
     allowPrivate: process.env.ALLOW_PRIVATE_RSS_URLS === 'true',
     allowedHosts: process.env.ALLOWED_HOSTS?.split(',')

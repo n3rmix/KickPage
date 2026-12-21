@@ -1,4 +1,4 @@
-/** Fetches feeds, caches them in config/cache and refreshes them in the background. */
+/** Fetches feeds, caches them in the data directory's cache folder and refreshes them in the background. */
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';

@@ -4,7 +4,7 @@ services:
     image: kickpage
     container_name: kickpage
     restart: unless-stopped
-    # Must be able to write to ./config. Override if your user is not 1000:1000.
+    # Must be able to write to ./data. Override if your user is not 1000:1000.
     user: "${PUID:-1000}:${PGID:-1000}"
     ports:
       # Listens on localhost only. Set a password (README: Login) before widening this.
@@ -18,4 +18,5 @@ services:
       # TRUST_PROXY: "true"
       # ALLOWED_HOSTS: "localhost:8080,kickpage.home.lan"
     volumes:
-      - ./config:/app/config
+      # Your data. Keep it outside the source tree; it is created on first start.
+      - ./data:/app/data

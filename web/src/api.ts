@@ -21,13 +21,15 @@ export const setUnauthorizedHandler = (handler: () => void) => (onUnauthorized =
 
 export async function api<T = AppState>(method: string, path: string, body?: unknown, revision?: string): Promise<T> {
   const headers: Record<string, string> = { 'x-kickpage': '1' };
-  if (body !== undefined) headers['content-type'] = 'application/json';
+  const isFile = body instanceof Blob;
+  if (isFile) headers['content-type'] = body.type || 'application/octet-stream';
+  else if (body !== undefined) headers['content-type'] = 'application/json';
   if (revision) headers['x-revision'] = revision;
 
   const response = await fetch(path, {
     method,
     headers,
-    body: body === undefined ? undefined : JSON.stringify(body),
+    body: body === undefined ? undefined : isFile ? body : JSON.stringify(body),
     keepalive: method === 'PUT' && path.startsWith('/api/notes/'),
   }).catch(() => {
     throw new ApiError(0, 'Cannot reach the KickPage server');

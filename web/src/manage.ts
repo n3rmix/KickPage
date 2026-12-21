@@ -82,6 +82,40 @@ export function importBookmarksDialog(): void {
   });
 }
 
+interface RestoreResult extends AppState {
+  summary: { categories: number; widgets: number; feeds: number; links: number; notes: number; ignored: string[]; safety_copy: string };
+}
+
+export function restoreDialog(): void {
+  openForm({
+    title: 'Import all data',
+    submitLabel: 'Replace everything',
+    message:
+      'Replaces ALL settings, categories, widgets, feeds, bookmarks, notes and read markers with the contents of a backup ' +
+      '(the zip from Data → Export all data). What is here now is saved first, in the backups folder of your data directory.',
+    fields: [{ name: 'zip', label: 'Backup file (.zip)', type: 'file', accept: '.zip,application/zip', binary: true, maxBytes: 25_000_000, required: true }],
+    onSubmit: async (_values, files) => {
+      const file = files.zip;
+      if (!file) throw new Error('Choose a backup file');
+      const result = await api<RestoreResult>('POST', '/api/restore', file.slice(0, file.size, 'application/zip'));
+      setState(result);
+      const { summary } = result;
+      openForm({
+        title: 'Backup imported',
+        message: [
+          `${summary.widgets} widgets in ${summary.categories} categories, ${summary.feeds} feeds, ${summary.links} bookmarks, ${summary.notes} notes.`,
+          `The previous data was saved as ${summary.safety_copy}.`,
+          summary.ignored.length && `Not used: ${summary.ignored.join(', ')}`,
+        ]
+          .filter(Boolean)
+          .join('\n'),
+        submitLabel: 'OK',
+        onSubmit: () => {},
+      });
+    },
+  });
+}
+
 export function addWidgetDialog(): void {
   openForm({
     title: 'Add widget',
@@ -156,7 +190,7 @@ export function editWidgetDialog(widget: Widget): void {
 export function deleteWidgetDialog(widget: Widget): void {
   openForm({
     title: `Delete “${widget.title}”?`,
-    message: widget.type === 'notes' ? 'The note file stays in config/notes.' : 'This removes the widget and its entries.',
+    message: widget.type === 'notes' ? 'The note file stays in the notes folder of your data directory.' : 'This removes the widget and its entries.',
     submitLabel: 'Delete',
     onSubmit: () => change('DELETE', `/api/widgets/${widget.id}`, undefined, ui.data.revision),
   });

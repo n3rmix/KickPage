@@ -63,7 +63,7 @@ describe('route validation', () => {
 });
 
 it('the shipped sample config still validates', async () => {
-  const read = async (name: string) => parse(await readFile(resolve(import.meta.dirname, '../config', name), 'utf8'));
+  const read = async (name: string) => parse(await readFile(resolve(import.meta.dirname, '../config.example', name), 'utf8'));
   const result = validateBundle({ settings: await read('config.yaml'), categories: await read('categories.yaml'), widgets: await read('widgets.yaml') });
   const search = result.widgets.find((w) => w.type === 'search');
   assert.ok(search?.type === 'search' && search.settings.routes.length >= 4);

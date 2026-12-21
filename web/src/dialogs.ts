@@ -12,6 +12,10 @@ export interface Field {
   min?: number;
   max?: number;
   accept?: string;
+  /** File fields: hand over the file itself (see onSubmit) instead of reading it as text. */
+  binary?: boolean;
+  /** File fields: size limit in bytes (default 1.5 MB). */
+  maxBytes?: number;
   showIf?: (values: Record<string, string>) => boolean;
 }
 
@@ -21,7 +25,7 @@ interface FormOptions {
   message?: string;
   submitLabel?: string;
   /** Throwing keeps the dialog open and shows the message. */
-  onSubmit: (values: Record<string, string>) => Promise<void> | void;
+  onSubmit: (values: Record<string, string>, files: Record<string, File>) => Promise<void> | void;
 }
 
 export function openForm({ title, fields = [], message, submitLabel = 'Save', onSubmit }: FormOptions): void {
@@ -74,15 +78,19 @@ export function openForm({ title, fields = [], message, submitLabel = 'Save', on
         error.textContent = '';
         submit.disabled = true;
         const result = values();
+        const files: Record<string, File> = {};
         try {
           for (const [name, control] of controls) {
             if (control instanceof HTMLInputElement && control.type === 'file') {
               const file = control.files?.[0];
-              if (file && file.size > 1_500_000) throw new Error('File is too large (1.5 MB max)');
-              result[name] = file ? await file.text() : '';
+              const field = fields.find((f) => f.name === name);
+              const limit = field?.maxBytes ?? 1_500_000;
+              if (file && file.size > limit) throw new Error(`File is too large (${Math.round(limit / 1_000_000)} MB max)`);
+              if (file) files[name] = file;
+              result[name] = file && !field?.binary ? await file.text() : '';
             }
           }
-          await onSubmit(result);
+          await onSubmit(result, files);
           dialog.close();
         } catch (failure) {
           error.textContent = (failure as Error).message;

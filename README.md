@@ -1,7 +1,8 @@
 # KickPage
 
 Self-hosted start page with bookmarks, notes, search and an RSS/Atom reader.
-No database: everything lives in readable files under `./config`.
+No database: everything you create lives in readable files in one folder, `./data`, which is not part of
+the repository (see [Your data](#your-data)).
 
 Stack: Node (Fastify, TypeScript run directly by Node), vanilla TypeScript + Tailwind built with Vite.
 
@@ -82,7 +83,7 @@ docker compose up -d --build
 
 Open http://localhost:8080.
 
-The container runs as `1000:1000` and needs write access to `./config`. If your user differs:
+The container runs as `1000:1000` and needs write access to `./data`. If your user differs:
 
 ```sh
 PUID=$(id -u) PGID=$(id -g) docker compose up -d --build
@@ -123,7 +124,7 @@ Checks: `npm test` and `npm run typecheck`.
 | --- | --- | --- |
 | `PORT` | `8080` | Listen port |
 | `HOST` | `::` (all) with `start.sh`, `0.0.0.0` in Docker, else `127.0.0.1` | Listen address |
-| `CONFIG_DIR` | `./config` | Where all state lives |
+| `CONFIG_DIR` | `./data` | [Your data](#your-data): where everything you create lives |
 | `ALLOW_PRIVATE_RSS_URLS` | `false` | `true` lets feeds point at loopback/private/link-local addresses |
 | `ALLOWED_HOSTS` | unset | Comma-separated `Host` header allow-list, e.g. `localhost:8080,kickpage.lan` |
 | `KICKPAGE_PASSWORD_HASH` | unset | Turns the [login](#login) on. Create it with `npm run hash-password` |
@@ -149,8 +150,8 @@ API call except `/api/health` needs a session. Sessions are signed cookies (`Htt
 `Secure` over HTTPS) lasting `KICKPAGE_SESSION_DAYS`. After 5 wrong passwords an address is locked out for
 15 minutes. **Log out** is in the **Data** menu.
 
-The password and the session secret live in the environment, not in `config/`, because `config/` is what you
-back up and may commit. Without `KICKPAGE_SESSION_SECRET`, everyone is signed out when the server restarts.
+The password and the session secret live in the environment, not in the data folder, because that is what you
+back up and move between machines. Without `KICKPAGE_SESSION_SECRET`, everyone is signed out when the server restarts.
 The login does not encrypt traffic: over plain `http` on an untrusted network, put a TLS-terminating reverse
 proxy in front (and set `TRUST_PROXY=true`).
 
@@ -237,8 +238,8 @@ widgets:
 | `status` | `interval_seconds?` (10 to 3600, default 60), `checks: [{ name, type: http, url, expect_status? } \| { name, type: tcp, host, port }]` |
 | `notes` | none; text is in `notes/<widget_id>.md` |
 
-`config/cache/` holds fetched feeds. It is safe to delete. `config/state/` holds which articles you have
-read (`read.json`). It is not in git, but it is in the backup.
+`data/cache/` holds fetched feeds. It is safe to delete. `data/state/` holds which articles you have read
+(`read.json`); it is part of the backup.
 
 ### Watchlist and read tracking
 
@@ -284,7 +285,8 @@ server: `STATUS_ALLOW_CIDRS=192.168.1.0/24,10.0.0.5`.
   `1×` button cycles the width.
 - **Data menu**: import a browser bookmarks file (Chrome, Firefox, Edge and Safari exports; each folder
   becomes a widget, or choose an existing widget), export your bookmarks (same format, importable
-  anywhere) or your feeds (OPML), download a backup, and log out. Links with unsafe schemes such as
+  anywhere) or your feeds (OPML), export or import everything (see
+  [Backup and restore](#backup-and-restore)), and log out. Links with unsafe schemes such as
   `javascript:` are skipped and counted, duplicates are dropped.
 - **Shortcuts**: `/` search, `e` edit mode, `t` terminal theme, `0`–`9` categories.
 - **Notes** are Markdown files. **Write** opens an editor with a toolbar for bold, italic, strikethrough,
@@ -300,25 +302,44 @@ Pick one in the header, or press `>_` to switch the retro terminal theme on and 
 scanlines; accent and scanlines are under **Edit → Settings**. `prefers-reduced-motion` disables the
 blinking cursor and drag animation.
 
+## Your data
+
+Everything you create (settings, categories, widgets with their feeds and bookmarks, notes, read markers)
+lives in one folder, **`./data`** (or wherever `CONFIG_DIR` points). It is listed in `.gitignore`, so
+`git pull` and rebuilds can never overwrite it and it never causes merge conflicts. The code ships a
+starter configuration in `config.example/`; on the first start it is copied into an empty data folder.
+That folder is the only thing to back up or move to another machine:
+
+```
+data/
+  config.yaml  categories.yaml  widgets.yaml   settings, categories, widgets (feeds, bookmarks, search routes, checks)
+  notes/<widget id>.md                         your notes
+  state/read.json                              which articles you have read
+  cache/                                       fetched feeds, safe to delete
+  backups/                                     automatic copies made before an import
+```
+
+Updating from a version that kept this in `./config`: on the first start, if `./data` does not exist, the
+old folder is copied to it and left untouched. If `git pull` complains about local changes in `config/`,
+run `git stash` (or `git checkout -- config`) first; your data is safe in `data/`.
+
 ## Backup and restore
 
-**Data → Download backup** gives a zip of your YAML files, notes and read state. To restore it, stop the app
-and unpack it over `config` (there is no restore button):
+- **Data → Export all data** downloads one zip with settings, categories, widgets (feeds and bookmarks),
+  notes and read markers. It does not contain the password or session secret (those are in `.env`), nor the
+  feed cache.
+- **Data → Import all data…** takes such a zip and **replaces** everything with it. The zip is checked
+  completely first (an invalid file changes nothing), and what is there now is saved as
+  `data/backups/before-restore-<date>.zip` (the newest 5 are kept). Importing that file undoes the import.
+  Use it to move a setup to another server, or to go back to an earlier state.
+- Single items: **Import bookmarks…** merges a browser export into your widgets, and **Export bookmarks** and
+  **Export feeds (OPML)** give files other programs can read.
+
+Without the UI, copy the `data` folder (the cache is optional). Stop the app first if you restore:
 
 ```sh
-unzip -o kickpage-backup.zip -d config
-```
-
-Or back up the whole `config` directory yourself (the cache is optional):
-
-```sh
-tar czf kickpage-backup.tgz --exclude=config/cache config
-```
-
-Restore by stopping the app, extracting the archive in the project directory and starting it again:
-
-```sh
+tar czf kickpage-backup.tgz --exclude=data/cache data
 docker compose down && tar xzf kickpage-backup.tgz && docker compose up -d
 ```
 
-Deleting a notes widget keeps its `.md` file in `config/notes`.
+Deleting a notes widget keeps its `.md` file in `data/notes`.

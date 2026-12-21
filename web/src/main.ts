@@ -76,7 +76,8 @@ function dataMenu(): void {
     { label: 'Import bookmarks…', hint: 'From a Chrome, Edge, Firefox or Safari export', action: manage.importBookmarksDialog },
     { label: 'Export bookmarks', hint: 'An HTML file any browser can import', href: '/api/export/bookmarks' },
     { label: 'Export feeds (OPML)', hint: 'For use in other feed readers', href: '/api/export/opml' },
-    { label: 'Download backup', hint: 'Config, notes and read markers as a zip (not the feed cache)', href: '/api/backup' },
+    { label: 'Export all data', hint: 'Settings, feeds, bookmarks, notes and read markers as one zip', href: '/api/backup' },
+    { label: 'Import all data…', hint: 'Restore from such a zip; replaces what is here', action: manage.restoreDialog },
     ...(ui.authRequired ? [{ label: 'Log out', action: () => void logout() }] : []),
   ]);
 }

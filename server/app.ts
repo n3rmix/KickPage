@@ -291,7 +291,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       findWidget(draft, request.params.id);
       draft.widgets = draft.widgets.filter((w) => w.id !== request.params.id);
     }, revisionOf(request));
-    // Any notes file is left in config/notes on purpose.
+    // Any notes file is left in the notes folder on purpose.
     return state();
   });
 
@@ -483,7 +483,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     return { ok: true };
   });
 
-  registerDataRoutes(app, store, state);
+  registerDataRoutes(app, store, state, readState);
 
   // ---- frontend -----------------------------------------------------------
   if (options.staticDir && existsSync(join(options.staticDir, 'index.html'))) {

@@ -1,6 +1,6 @@
 /** File-backed configuration store. The YAML files on disk are the source of truth. */
 import { createHash } from 'node:crypto';
-import { mkdir, readFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { parse, stringify } from 'yaml';
 import { writeFileAtomic } from './atomic.ts';
@@ -117,6 +117,28 @@ export class ConfigStore {
       this.#data = next;
       this.#seenHash = this.revision = hashOf(await this.#readAll());
       return result;
+    });
+  }
+
+  /**
+   * Replaces the configuration and every note, as when restoring a backup. Nothing is written unless the new
+   * configuration is valid. Works even while the files on disk are broken.
+   */
+  replaceAll(raw: { settings: unknown; categories: unknown; widgets: unknown }, notes: Map<string, string>): Promise<ConfigBundle> {
+    return this.#enqueue(async () => {
+      const next = validateBundle(raw);
+      await mkdir(this.notesDir, { recursive: true });
+      for (const name of await readdir(this.notesDir)) {
+        if (name.endsWith('.md') && !notes.has(name.slice(0, -3))) await rm(join(this.notesDir, name), { force: true });
+      }
+      for (const [id, text] of notes) await writeFileAtomic(join(this.notesDir, `${id}.md`), text);
+      for (const section of ['categories', 'widgets', 'settings'] as const) {
+        await writeFileAtomic(join(this.dir, FILES[section]), serialize(toDocument(section, next)));
+      }
+      this.#data = next;
+      this.error = null;
+      this.#seenHash = this.revision = hashOf(await this.#readAll());
+      return next;
     });
   }
 

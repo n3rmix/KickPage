@@ -1,6 +1,6 @@
 /** Import, export and backup endpoints. */
 import type { FastifyInstance } from 'fastify';
-import { readFile, readdir, stat } from 'node:fs/promises';
+import { mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { z } from 'zod';
 import { buildBookmarksHtml, parseBookmarks } from './bookmarks.ts';
@@ -8,6 +8,8 @@ import type { ExportFolder } from './bookmarks.ts';
 import { HttpError } from './errors.ts';
 import { buildOpml } from './feed.ts';
 import { byOrder, findWidget, nextOrder, parseBody, widgetId } from './helpers.ts';
+import type { ReadState } from './read-state.ts';
+import { MAX_BACKUP_BYTES, parseBackup } from './restore.ts';
 import type { ConfigStore } from './store.ts';
 import { createZip } from './zip.ts';
 import type { ZipEntry } from './zip.ts';
@@ -36,7 +38,33 @@ async function filesIn(dir: string, extension: string): Promise<string[]> {
   return names.filter((n) => n.endsWith(extension) && !n.startsWith('.')).sort();
 }
 
-export function registerDataRoutes(app: FastifyInstance, store: ConfigStore, state: () => object): void {
+/** Everything that is yours: the three YAML files, notes and read state. Not the disposable cache. */
+async function buildBackup(store: ConfigStore): Promise<Buffer> {
+  const entries: ZipEntry[] = [];
+  const add = async (name: string, path: string) => {
+    const data = await readIfExists(path);
+    if (data) entries.push({ name, data, date: (await stat(path)).mtime });
+  };
+  for (const file of ['config.yaml', 'categories.yaml', 'widgets.yaml']) await add(file, join(store.dir, file));
+  for (const file of await filesIn(store.notesDir, '.md')) await add(`notes/${file}`, join(store.notesDir, file));
+  for (const file of await filesIn(store.stateDir, '.json')) await add(`state/${file}`, join(store.stateDir, file));
+  return createZip(entries);
+}
+
+const KEEP_SAFETY_COPIES = 5;
+
+/** Saves what is there now, so a restore can be undone. Returns the file name. */
+async function saveSafetyCopy(store: ConfigStore): Promise<string> {
+  const dir = join(store.dir, 'backups');
+  await mkdir(dir, { recursive: true });
+  const name = `before-restore-${new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)}.zip`;
+  await writeFile(join(dir, name), await buildBackup(store), { mode: 0o600 });
+  const old = (await filesIn(dir, '.zip')).filter((n) => n.startsWith('before-restore-')).reverse().slice(KEEP_SAFETY_COPIES);
+  for (const file of old) await rm(join(dir, file), { force: true });
+  return name;
+}
+
+export function registerDataRoutes(app: FastifyInstance, store: ConfigStore, state: () => object, readState: ReadState): void {
   app.post('/api/bookmarks/import', async (request) => {
     const body = parseBody(importSchema, request.body);
     await store.refresh();
@@ -122,20 +150,36 @@ export function registerDataRoutes(app: FastifyInstance, store: ConfigStore, sta
       .send(buildBookmarksHtml(tree.filter((c) => c.folders?.length)));
   });
 
-  /** Everything that is yours: the three YAML files, notes and read state. Not the disposable cache. */
   app.get('/api/backup', async (_request, reply) => {
     await store.refresh();
-    const entries: ZipEntry[] = [];
-    const add = async (name: string, path: string) => {
-      const data = await readIfExists(path);
-      if (data) entries.push({ name, data, date: (await stat(path)).mtime });
-    };
-    for (const file of ['config.yaml', 'categories.yaml', 'widgets.yaml']) await add(file, join(store.dir, file));
-    for (const file of await filesIn(store.notesDir, '.md')) await add(`notes/${file}`, join(store.notesDir, file));
-    for (const file of await filesIn(store.stateDir, '.json')) await add(`state/${file}`, join(store.stateDir, file));
     return reply
       .header('content-type', 'application/zip')
       .header('content-disposition', attachment(`kickpage-backup-${new Date().toISOString().slice(0, 10)}.zip`))
-      .send(createZip(entries));
+      .send(await buildBackup(store));
+  });
+
+  // The zip is sent as the raw request body (not JSON), so it is limited separately from other requests.
+  app.addContentTypeParser('application/zip', { parseAs: 'buffer', bodyLimit: MAX_BACKUP_BYTES }, (_request, body, done) => done(null, body));
+
+  /** Replaces all settings, categories, widgets (feeds and bookmarks), notes and read markers. */
+  app.post('/api/restore', { bodyLimit: MAX_BACKUP_BYTES }, async (request) => {
+    if (!Buffer.isBuffer(request.body) || !request.body.length) throw new HttpError(400, 'Send the backup zip as the request body.');
+    const backup = parseBackup(request.body); // validates everything first; nothing is written if it fails
+    const safetyCopy = await saveSafetyCopy(store);
+    await store.replaceAll(backup.raw, backup.notes);
+    await readState.replace(backup.read);
+    const { widgets, categories } = backup.bundle;
+    return {
+      ...state(),
+      summary: {
+        categories: categories.length,
+        widgets: widgets.length,
+        feeds: widgets.reduce((n, w) => n + (w.type === 'rss' ? w.settings.feeds.length : 0), 0),
+        links: widgets.reduce((n, w) => n + (w.type === 'bookmarks' ? w.settings.links.length : 0), 0),
+        notes: backup.notes.size,
+        ignored: backup.ignored,
+        safety_copy: `backups/${safetyCopy}`,
+      },
+    };
   });
 }

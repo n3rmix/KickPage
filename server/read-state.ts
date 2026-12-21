@@ -1,9 +1,9 @@
-/** Which feed articles you have read, kept in config/state/read.json. */
-import { readFile } from 'node:fs/promises';
+/** Which feed articles you have read, kept in state/read.json inside the data directory. */
+import { readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { writeFileAtomic } from './atomic.ts';
 
-type Data = Record<string, Record<string, number>>;
+export type ReadData = Record<string, Record<string, number>>;
 
 const MAX_PER_WIDGET = 3000;
 const KEEP_PER_WIDGET = 2000;
@@ -11,23 +11,34 @@ const MAX_AGE_MS = 120 * 86_400_000;
 
 export class ReadState {
   #path: string;
-  #data: Data | null = null;
+  #data: ReadData | null = null;
   #queue: Promise<unknown> = Promise.resolve();
 
   constructor(stateDir: string) {
     this.#path = join(stateDir, 'read.json');
   }
 
-  async #load(): Promise<Data> {
+  async #load(): Promise<ReadData> {
     if (!this.#data) {
       try {
         const parsed: unknown = JSON.parse(await readFile(this.#path, 'utf8'));
-        this.#data = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as Data) : {};
+        this.#data = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as ReadData) : {};
       } catch {
         this.#data = {}; // missing or damaged: start empty rather than refuse to run
       }
     }
     return this.#data;
+  }
+
+  /** Replaces everything, as when restoring a backup. `null` forgets all read markers. */
+  replace(data: ReadData | null): Promise<void> {
+    const run = this.#queue.then(async () => {
+      this.#data = data ?? {};
+      if (data) await writeFileAtomic(this.#path, JSON.stringify(data));
+      else await rm(this.#path, { force: true });
+    });
+    this.#queue = run.catch(() => {});
+    return run;
   }
 
   async readKeys(widgetId: string): Promise<Set<string>> {

@@ -25,7 +25,7 @@ const widget = { id: 'w1', type: 'bookmarks', title: 'Links', category_id: 'home
 
 describe('config validation', () => {
   it('accepts the shipped sample config', async () => {
-    const read = async (name: string) => parse(await readFile(resolve(import.meta.dirname, '../config', name), 'utf8'));
+    const read = async (name: string) => parse(await readFile(resolve(import.meta.dirname, '../config.example', name), 'utf8'));
     const result = validateBundle({
       settings: await read('config.yaml'),
       categories: await read('categories.yaml'),
