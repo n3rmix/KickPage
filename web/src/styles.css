@@ -150,6 +150,12 @@
   .prompt { display: none; font-weight: 700; white-space: pre; }
 
   .note-editor { resize: vertical; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .note-toolbar { display: flex; flex-wrap: wrap; gap: 0.25rem; margin-bottom: 0.4rem; }
+  .btn-tool { min-width: 2rem; border: 1px solid var(--border); border-radius: calc(var(--radius) * 0.6); background: var(--surface); padding: 0.1rem 0.45rem; font-size: 0.8125rem; line-height: 1.4; cursor: pointer; }
+  .btn-tool:hover { border-color: var(--accent); }
+  .tool-bold { font-weight: 700; }
+  .tool-italic { font-style: italic; }
+  .tool-strike { text-decoration: line-through; }
   .markdown { overflow-wrap: anywhere; font-size: 0.875rem; }
   .markdown > * + * { margin-top: 0.5rem; }
   .markdown h1 { font-size: 1.2rem; font-weight: 700; }
@@ -162,6 +168,11 @@
   .markdown pre { background: var(--surface-2); padding: 0.5rem; overflow-x: auto; border-radius: calc(var(--radius) * 0.5); }
   .markdown blockquote { border-left: 3px solid var(--border); padding-left: 0.75rem; color: var(--muted); }
   .markdown img { max-width: 100%; }
+  .markdown del { text-decoration: line-through; color: var(--muted); }
+  .markdown hr { border-top: 1px solid var(--border); }
+  .markdown li:has(> input[type='checkbox']) { list-style: none; margin-left: -1.1rem; }
+  .markdown input[type='checkbox'] { margin-right: 0.4rem; accent-color: var(--accent); cursor: pointer; }
+  .markdown input[type='checkbox']:disabled { cursor: default; }
   .markdown table { display: block; overflow-x: auto; }
   .markdown td, .markdown th { border: 1px solid var(--border); padding: 0.15rem 0.5rem; }
 
@@ -184,7 +195,9 @@
 [data-theme='retro-terminal'] {
   .app-title::before { content: '$ ' / ''; }
   .app-title, .widget-title, .tab, .btn, .dialog-title, .chip { text-transform: uppercase; letter-spacing: 0.03em; }
-  .btn:not(.tab) { background: transparent; }
+  .btn:not(.tab), .btn-tool { background: transparent; }
+  .btn-tool::before { content: '[' / ''; }
+  .btn-tool::after { content: ']' / ''; }
   .btn::before { content: '[' / ''; }
   .btn::after { content: ']' / ''; }
   .btn-primary { background: var(--accent) !important; }

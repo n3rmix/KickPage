@@ -214,6 +214,11 @@ widgets:
   to reorder it, or drop it on a category tab to move it. `↑`/`↓` do the same from the keyboard, and the
   `1×` button cycles the width.
 - **Shortcuts**: `/` search, `e` edit mode, `t` terminal theme, `0`–`9` categories.
+- **Notes** are Markdown files. **Write** opens an editor with a toolbar for bold, italic, strikethrough,
+  headings, bulleted, numbered and check lists, quotes, code and links. Select text first, or click with
+  nothing selected to insert a placeholder; click a button again to undo its formatting. `Ctrl`/`Cmd`+`B`,
+  `I` and `K` work as shortcuts, and `Enter` continues a list (a second `Enter` on an empty item ends it).
+  Checkboxes in a note can be ticked directly in the rendered view.
 
 ## Themes
 

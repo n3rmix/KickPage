@@ -4,6 +4,8 @@ import type { Widget } from '../../../server/schema.ts';
 import { api } from '../api.ts';
 import { rerender } from '../context.ts';
 import { button, h, toast } from '../dom.ts';
+import { applyEdit, continueList, countTasks, insertLink, toggleCode, toggleLines, toggleTask, toggleWrap } from './format.ts';
+import type { Edit } from './format.ts';
 
 interface Note {
   content: string;
@@ -15,6 +17,62 @@ interface Note {
 }
 
 const notes = new Map<string, Note>();
+
+interface Tool {
+  label: string;
+  name: string;
+  /** Keyboard shortcut (with Ctrl or Cmd). */
+  key?: string;
+  style?: string;
+  apply: (e: Edit) => Edit;
+}
+
+const TOOLS: Tool[] = [
+  { label: 'B', name: 'Bold', key: 'b', style: 'tool-bold', apply: (e) => toggleWrap(e, '**') },
+  { label: 'I', name: 'Italic', key: 'i', style: 'tool-italic', apply: (e) => toggleWrap(e, '_') },
+  { label: 'S', name: 'Strikethrough', style: 'tool-strike', apply: (e) => toggleWrap(e, '~~') },
+  { label: 'H', name: 'Heading', apply: (e) => toggleLines(e, 'heading') },
+  { label: '•', name: 'Bulleted list', apply: (e) => toggleLines(e, 'bullet') },
+  { label: '1.', name: 'Numbered list', apply: (e) => toggleLines(e, 'number') },
+  { label: '☐', name: 'Checklist', apply: (e) => toggleLines(e, 'task') },
+  { label: '>', name: 'Quote', apply: (e) => toggleLines(e, 'quote') },
+  { label: '</>', name: 'Code', apply: toggleCode },
+  { label: 'Link', name: 'Link', key: 'k', apply: insertLink },
+];
+
+const selection = (area: HTMLTextAreaElement): Edit => ({ value: area.value, start: area.selectionStart, end: area.selectionEnd });
+
+function toolbar(area: HTMLTextAreaElement): HTMLElement {
+  return h(
+    'div',
+    { class: 'note-toolbar', role: 'toolbar', 'aria-label': 'Formatting' },
+    ...TOOLS.map((tool) =>
+      button(tool.label, () => applyEdit(area, tool.apply(selection(area))), {
+        class: `btn-tool ${tool.style ?? ''}`,
+        'aria-label': tool.name,
+        title: tool.key ? `${tool.name} (Ctrl+${tool.key.toUpperCase()})` : tool.name,
+        onmousedown: (event: Event) => event.preventDefault(), // keep the selection and focus in the editor
+      }),
+    ),
+  );
+}
+
+function onEditorKey(event: KeyboardEvent): void {
+  if (event.isComposing) return;
+  const area = event.target as HTMLTextAreaElement;
+  const command = event.ctrlKey || event.metaKey;
+  const tool = command && !event.altKey && !event.shiftKey ? TOOLS.find((t) => t.key === event.key.toLowerCase()) : undefined;
+  if (tool) {
+    event.preventDefault();
+    applyEdit(area, tool.apply(selection(area)));
+  } else if (event.key === 'Enter' && !command && !event.shiftKey && !event.altKey) {
+    const next = continueList(selection(area));
+    if (next) {
+      event.preventDefault();
+      applyEdit(area, next);
+    }
+  }
+}
 
 DOMPurify.addHook('afterSanitizeAttributes', (node) => {
   if (node.tagName === 'A') {
@@ -81,6 +139,7 @@ export function notesBody(widget: Extract<Widget, { type: 'notes' }>): HTMLEleme
       rows: 10,
       'aria-label': `${widget.title} (markdown)`,
       value: current.content,
+      onkeydown: onEditorKey,
       oninput: (event: Event) => {
         current.content = (event.target as HTMLTextAreaElement).value;
         current.dirty = true;
@@ -91,7 +150,9 @@ export function notesBody(widget: Extract<Widget, { type: 'notes' }>): HTMLEleme
     return h(
       'div',
       {},
+      toolbar(area),
       area,
+      h('p', { class: 'muted mt-1 text-xs' }, 'Markdown. Ctrl+B bold, Ctrl+I italic, Ctrl+K link. Enter continues a list.'),
       button('Done', () => {
         current.editing = false;
         void save(id, current);
@@ -102,6 +163,25 @@ export function notesBody(widget: Extract<Widget, { type: 'notes' }>): HTMLEleme
 
   const view = h('div', { class: 'markdown' });
   view.append(markdown(current.content || '*Empty note.*'));
+
+  // Task-list checkboxes become clickable. Only when they match the source one-to-one, so a click
+  // can never tick the wrong line.
+  const boxes = [...view.querySelectorAll<HTMLInputElement>('input[type=checkbox]')];
+  if (boxes.length === countTasks(current.content)) {
+    boxes.forEach((box, n) => {
+      box.disabled = false;
+      box.setAttribute('aria-label', box.closest('li')?.textContent?.trim().slice(0, 80) || 'Task');
+      box.addEventListener('change', () => {
+        const next = toggleTask(current.content, n);
+        if (next === null) return;
+        current.content = next; // the box already shows the new state, so no redraw is needed
+        current.dirty = true;
+        void save(id, current);
+      });
+    });
+  } else {
+    boxes.forEach((box) => (box.disabled = true)); // includes raw <input> typed into the note
+  }
   return h(
     'div',
     {},
