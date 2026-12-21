@@ -78,16 +78,19 @@ sudo ufw allow 8080/tcp
 ## Run with Docker
 
 ```sh
+mkdir -p data          # your data folder; create it yourself, or Docker creates it owned by root
 docker compose up -d --build
 ```
 
-Open http://localhost:8080.
+Open http://localhost:8080. The first start fills `./data` with a starter configuration.
 
 The container runs as `1000:1000` and needs write access to `./data`. If your user differs:
 
 ```sh
 PUID=$(id -u) PGID=$(id -g) docker compose up -d --build
 ```
+
+Upgrading a Docker setup that used `./config`: `docker compose down && mv config data`, then start it again.
 
 ## Run without Docker
 
@@ -319,9 +322,17 @@ data/
   backups/                                     automatic copies made before an import
 ```
 
-Updating from a version that kept this in `./config`: on the first start, if `./data` does not exist, the
-old folder is copied to it and left untouched. If `git pull` complains about local changes in `config/`,
-run `git stash` (or `git checkout -- config`) first; your data is safe in `data/`.
+**Updating from a version that kept this in `./config`** (without Docker): on the first start, if `./data`
+does not exist, the old folder is copied to it and left untouched. If `git pull` refuses because you changed
+files in `config/`, copy them first, then drop the changes and pull:
+
+```sh
+[ -d data ] || cp -R config data     # keep your data
+git checkout -- config               # discard the local edits to the old tracked files
+git pull
+```
+
+With Docker, `CONFIG_DIR` is set explicitly, so nothing is copied for you: see [Run with Docker](#run-with-docker).
 
 ## Backup and restore
 
