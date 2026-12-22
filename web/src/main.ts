@@ -9,7 +9,7 @@ import { button, h, relativeTime, toast } from './dom.ts';
 import { THEME_NAMES } from './labels.ts';
 import * as manage from './manage.ts';
 import './styles.css';
-import { bookmarksBody } from './widgets/bookmarks.ts';
+import { bookmarksBody, checkBookmarks } from './widgets/bookmarks.ts';
 import { clearNotes, flushNotes, notesBody } from './widgets/notes.ts';
 import { clearFeedCache, loadFeeds, markAllRead, rssBody } from './widgets/rss.ts';
 import { searchBody } from './widgets/search.ts';
@@ -209,6 +209,7 @@ function card(widget: Widget): HTMLElement {
       }),
     );
   }
+  if (widget.type === 'bookmarks') tools.push(button('Check links', () => void checkBookmarks(widget)));
   if (widget.type === 'status') tools.push(button('Check now', () => void loadStatus(widget, true)));
   if (ui.editing) {
     tools.push(
@@ -231,6 +232,7 @@ function card(widget: Widget): HTMLElement {
       h('h2', { class: 'widget-title' }, widget.title),
       ui.category === 'all' && h('span', { class: 'chip' }, category.name),
       widget.type === 'rss' && h('span', { class: 'chip unread-chip', hidden: true }),
+      widget.type === 'rss' && h('span', { class: 'chip saved-chip', hidden: true }),
       h('div', { class: 'widget-tools' }, ...tools),
     ),
     h('div', { class: 'widget-body' }, body(widget)),

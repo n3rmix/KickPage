@@ -14,6 +14,8 @@ interface Row {
   ms: number | null;
   detail: string;
   since: string;
+  history: boolean[];
+  uptime_percent: number | null;
 }
 interface Report {
   interval_seconds: number;
@@ -37,8 +39,10 @@ function rows(entry: Cached | undefined): HTMLElement[] {
     h(
       'ul',
       { class: 'rows' },
-      ...entry.report.checks.map((check) =>
-        h(
+      ...entry.report.checks.map((check) => {
+        const history = check.history ?? [];
+        const pct = check.uptime_percent;
+        return h(
           'li',
           { class: `status-row ${check.ok ? 'up' : 'down'}`, title: `${check.target}\n${check.detail}` },
           h('span', { class: 'status-state' }, check.ok ? '● UP' : '✕ DOWN'),
@@ -47,10 +51,21 @@ function rows(entry: Cached | undefined): HTMLElement[] {
             { class: 'min-w-0' },
             h('span', { class: 'block truncate' }, check.name),
             h('span', { class: 'status-detail block truncate text-xs' }, `${check.detail} · since ${relativeTime(check.since)}`),
+            history.length > 0 &&
+              h(
+                'span',
+                { class: 'status-history-wrap' },
+                h(
+                  'span',
+                  { class: 'status-history', role: 'img', 'aria-label': `Uptime ${pct ?? 0}% of the last ${history.length} checks` },
+                  ...history.map((ok) => h('span', { class: ok ? 'up' : 'down' })),
+                ),
+                h('span', { class: 'muted text-xs' }, `${pct ?? 0}% up`),
+              ),
           ),
           h('span', { class: 'muted text-xs' }, check.ms === null ? '' : `${check.ms} ms`),
-        ),
-      ),
+        );
+      }),
     ),
   ];
 }

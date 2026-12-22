@@ -18,6 +18,30 @@ interface Note {
 
 const notes = new Map<string, Note>();
 
+// Minimized notes widgets are remembered in this browser, so the choice survives a reload.
+const STORAGE_KEY = 'kickpage-notes-minimized';
+const minimized = new Set<string>(
+  (() => {
+    try {
+      const parsed: unknown = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '[]');
+      return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === 'string') : [];
+    } catch {
+      return [];
+    }
+  })(),
+);
+
+function setMinimized(id: string, value: boolean): void {
+  if (value) minimized.add(id);
+  else minimized.delete(id);
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify([...minimized]));
+  } catch {
+    // Storage can be full or blocked; the toggle still works for this page view.
+  }
+  rerender();
+}
+
 interface Tool {
   label: string;
   name: string;
@@ -161,6 +185,18 @@ export function notesBody(widget: Extract<Widget, { type: 'notes' }>): HTMLEleme
     );
   }
 
+  const isMinimized = minimized.has(id);
+  const toggle = button(isMinimized ? 'Show' : 'Minimize', () => setMinimized(id, !isMinimized), {
+    'aria-expanded': String(!isMinimized),
+    title: isMinimized ? 'Show this note' : 'Hide this note',
+  });
+  const write = button('Write', () => {
+    current.editing = true;
+    rerender();
+    document.querySelector<HTMLTextAreaElement>(`[data-id="${id}"] textarea`)?.focus();
+  });
+  if (isMinimized) return h('div', { class: 'flex gap-2' }, toggle, write);
+
   const view = h('div', { class: 'markdown' });
   view.append(markdown(current.content || '*Empty note.*'));
 
@@ -182,14 +218,5 @@ export function notesBody(widget: Extract<Widget, { type: 'notes' }>): HTMLEleme
   } else {
     boxes.forEach((box) => (box.disabled = true)); // includes raw <input> typed into the note
   }
-  return h(
-    'div',
-    {},
-    view,
-    button('Write', () => {
-      current.editing = true;
-      rerender();
-      document.querySelector<HTMLTextAreaElement>(`[data-id="${id}"] textarea`)?.focus();
-    }, { class: 'mt-2' }),
-  );
+  return h('div', {}, view, h('div', { class: 'mt-2 flex gap-2' }, write, toggle));
 }

@@ -241,8 +241,10 @@ widgets:
 | `status` | `interval_seconds?` (10 to 3600, default 60), `checks: [{ name, type: http, url, expect_status? } \| { name, type: tcp, host, port }]` |
 | `notes` | none; text is in `notes/<widget_id>.md` |
 
-`data/cache/` holds fetched feeds. It is safe to delete. `data/state/` holds which articles you have read
-(`read.json`); it is part of the backup.
+`data/cache/` holds fetched feeds. It is safe to delete. While running, the server removes cache files of
+feeds that no widget uses any more: once at start and then about every hour. Feeds that are still in a widget
+keep their cache, and a removed feed fetches again when you add it back. `data/state/` holds which articles
+you have read (`read.json`) and saved (`saved.json`); it is part of the backup.
 
 ### Watchlist and read tracking
 
@@ -261,6 +263,9 @@ Opening an article, or the `✓` button, marks it read (`↺` marks it unread ag
 counts the unread ones, **Mark all read** clears them, and `hide_read: true` (checkbox in the widget's edit
 dialog) hides what you have read. A pattern that is invalid or too slow is reported in the widget and skipped.
 
+The `☆` button on an article saves it (`★` removes it). Saved articles stay in the widget under **Saved
+articles** after they leave the feed. They are kept in `state/saved.json`, which is part of the backup.
+
 ### Search shortcuts
 
 A search widget can send a query to another site by keyword (`gh fastify`, with `prefix: gh`) or by what the
@@ -274,7 +279,8 @@ A status widget shows whether things are up: an `http` check is up when it answe
 (by default 200 to 399, so a redirect counts as up and is not followed; list `expect_status` codes to change that), a `tcp` check is up when the port accepts a
 connection. Each row shows the time it responded and how long it has been in its current state. Results are
 cached for `interval_seconds` and shared by everyone viewing; **Check now** forces a refresh (at most one per
-5 seconds).
+5 seconds). Each row also shows a short bar of the last 50 results and the share that were up. This history
+is kept in memory only, so it starts empty when the server starts.
 
 By default only public addresses can be checked. To watch machines on your LAN, list their networks on the
 server: `STATUS_ALLOW_CIDRS=192.168.1.0/24,10.0.0.5`.
@@ -286,6 +292,9 @@ server: `STATUS_ALLOW_CIDRS=192.168.1.0/24,10.0.0.5`.
 - **Edit mode**: add, edit and delete categories, widgets, links and feeds. Drag a widget by its title bar
   to reorder it, or drop it on a category tab to move it. `↑`/`↓` do the same from the keyboard, and the
   `1×` button cycles the width.
+- **Check links**: a bookmarks widget has a **Check links** button. The server tests each http(s) link and
+  marks dead ones (for example `HTTP 404`). Links use the same address rules as feeds, so private addresses
+  need `ALLOW_PRIVATE_RSS_URLS=true`. Links with other schemes such as `mailto:` are skipped.
 - **Data menu**: import a browser bookmarks file (Chrome, Firefox, Edge and Safari exports; each folder
   becomes a widget, or choose an existing widget), export your bookmarks (same format, importable
   anywhere) or your feeds (OPML), export or import everything (see
@@ -318,6 +327,7 @@ data/
   config.yaml  categories.yaml  widgets.yaml   settings, categories, widgets (feeds, bookmarks, search routes, checks)
   notes/<widget id>.md                         your notes
   state/read.json                              which articles you have read
+  state/saved.json                             articles you have saved
   cache/                                       fetched feeds, safe to delete
   backups/                                     automatic copies made before an import
 ```

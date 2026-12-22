@@ -122,6 +122,25 @@ describe('status checks', () => {
     assert.equal(c.ok, false);
     assert.notEqual(c.since, a.since, 'a change restarts it');
   });
+  it('keeps a short history and an uptime percentage per check', async () => {
+    const service = new StatusService(local);
+    const settings = { interval_seconds: 0, checks: [web('/')] };
+    code = 200;
+    const first = (await service.get('w', settings)).checks[0];
+    assert.deepEqual(first.history, [true]);
+    assert.equal(first.uptime_percent, 100);
+    code = 500;
+    const second = (await service.get('w', settings)).checks[0];
+    assert.deepEqual(second.history, [true, false]);
+    assert.equal(second.uptime_percent, 50);
+    code = 200;
+    const third = (await service.get('w', settings)).checks[0];
+    assert.deepEqual(third.history, [true, false, true]);
+    assert.equal(third.uptime_percent, 67);
+    for (let n = 0; n < 60; n++) await service.get('w', settings);
+    const later = (await service.get('w', settings)).checks[0];
+    assert.equal(later.history.length, 50, 'history is capped');
+  });
   it('shares one run between simultaneous requests', async () => {
     code = 200;
     hits = 0;

@@ -14,7 +14,15 @@ interface Item {
   source: string;
   key: string;
   read: boolean;
+  saved: boolean;
   matches: string[];
+}
+interface SavedItem {
+  key: string;
+  title: string;
+  link: string;
+  source: string;
+  saved_at: number;
 }
 interface FeedData {
   feeds: { name: string; feed_url: string; error: string | null; fetched_at: string | null }[];
@@ -22,6 +30,7 @@ interface FeedData {
   unread: number;
   hidden: number;
   broken_rules: string[];
+  saved_items: SavedItem[];
 }
 interface Cached {
   key: string;
@@ -45,6 +54,16 @@ function updateChip(id: string): void {
   if (chip) {
     chip.hidden = unread === 0;
     chip.textContent = `${unread} new`;
+  }
+}
+
+/** The "N saved" counter in the widget header. */
+function updateSavedChip(id: string): void {
+  const chip = card(id)?.querySelector<HTMLElement>('.saved-chip');
+  const saved = cache.get(id)?.data?.saved_items?.length ?? 0;
+  if (chip) {
+    chip.hidden = saved === 0;
+    chip.textContent = `${saved} saved`;
   }
 }
 
@@ -72,6 +91,20 @@ function setRead(widgetId: string, keys: string[], read: boolean): void {
     applyRead(widgetId, keys, !read);
     toast(`Could not save read state: ${error.message}`);
   });
+}
+
+/** Saves or unsaves articles and shows the updated list from the server. */
+async function setSaved(widgetId: string, keys: string[], saved: boolean): Promise<void> {
+  try {
+    const data = await api<FeedData>('POST', `/api/widgets/${widgetId}/save`, { keys, saved });
+    const entry = cache.get(widgetId) ?? { key: '', at: 0 };
+    entry.data = data;
+    entry.at = Date.now();
+    cache.set(widgetId, entry);
+    paint(widgetId);
+  } catch (error) {
+    toast(`Could not save article: ${(error as Error).message}`);
+  }
 }
 
 export async function markAllRead(widget: RssWidget): Promise<void> {
@@ -105,7 +138,7 @@ function content(widget: RssWidget, entry: Cached): HTMLElement[] {
   const items = entry.data.items.map((item) =>
     h(
       'li',
-      { class: `article${item.read ? ' read' : ''}${item.matches.length ? ' hit' : ''}`, 'data-key': item.key },
+      { class: `article${item.read ? ' read' : ''}${item.matches.length ? ' hit' : ''}${item.saved ? ' saved' : ''}`, 'data-key': item.key },
       h(
         'div',
         { class: 'article-head' },
@@ -119,6 +152,14 @@ function content(widget: RssWidget, entry: Cached): HTMLElement[] {
               onauxclick: () => setRead(widget.id, [item.key], true), // middle click
             }, item.title)
           : h('span', { class: 'article-title' }, item.title),
+        button(item.saved ? '★' : '☆', (event) => {
+          const row = (event.currentTarget as HTMLElement).closest<HTMLElement>('[data-key]')!;
+          void setSaved(widget.id, [item.key], !row.classList.contains('saved'));
+        }, {
+          class: 'save-toggle',
+          'aria-label': item.saved ? 'Remove from saved' : 'Save article',
+          title: item.saved ? 'Remove from saved' : 'Save article',
+        }),
         button(item.read ? '↺' : '✓', (event) => {
           const row = (event.currentTarget as HTMLElement).closest<HTMLElement>('[data-key]')!;
           setRead(widget.id, [item.key], !row.classList.contains('read'));
@@ -144,6 +185,38 @@ function content(widget: RssWidget, entry: Cached): HTMLElement[] {
     items.length ? h('ul', { class: 'articles' }, ...items) : h('p', { class: 'muted text-sm' }, 'No articles.'),
   ];
   if (entry.data.hidden > 0) output.push(h('p', { class: 'muted mt-1 text-xs' }, `${entry.data.hidden} hidden by your rules`));
+
+  // Saved articles that are no longer in the feed stay here until you unsave them.
+  const shownKeys = new Set(entry.data.items.map((item) => item.key));
+  const kept = (entry.data.saved_items ?? []).filter((saved) => !shownKeys.has(saved.key));
+  if (kept.length) {
+    output.push(
+      h('h3', { class: 'muted mt-2 text-xs font-semibold uppercase' }, 'Saved articles'),
+      h(
+        'ul',
+        { class: 'articles' },
+        ...kept.map((saved) =>
+          h(
+            'li',
+            { class: 'article saved' },
+            h(
+              'div',
+              { class: 'article-head' },
+              saved.link
+                ? h('a', { class: 'article-title', href: saved.link, target: '_blank', rel: 'noopener noreferrer' }, saved.title)
+                : h('span', { class: 'article-title' }, saved.title),
+              button('★', () => void setSaved(widget.id, [saved.key], false), {
+                class: 'save-toggle',
+                'aria-label': 'Remove from saved',
+                title: 'Remove from saved',
+              }),
+            ),
+            h('div', { class: 'muted text-xs' }, saved.source),
+          ),
+        ),
+      ),
+    );
+  }
   return output;
 }
 
@@ -153,6 +226,7 @@ function paint(id: string): void {
   const target = card(id)?.querySelector('.rss-content');
   if (entry && target && widget?.type === 'rss') target.replaceChildren(...content(widget, entry));
   updateChip(id);
+  updateSavedChip(id);
 }
 
 export async function loadFeeds(widget: RssWidget, force = false): Promise<void> {
@@ -273,7 +347,11 @@ function sources(widget: RssWidget, addFeed: (widgetId: string) => void): HTMLEl
 export function rssBody(widget: RssWidget, addFeed: (widgetId: string) => void): HTMLElement {
   void loadFeeds(widget);
   const entry = cache.get(widget.id)!;
-  queueMicrotask(() => updateChip(widget.id)); // the card is in the page once this render finishes
+  queueMicrotask(() => {
+    // the card is in the page once this render finishes
+    updateChip(widget.id);
+    updateSavedChip(widget.id);
+  });
   return h(
     'div',
     {},

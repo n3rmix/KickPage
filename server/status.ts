@@ -13,6 +13,10 @@ export interface CheckResult {
   detail: string;
   /** When it last changed between up and down. */
   since: string;
+  /** The last results, oldest first (at most HISTORY_LENGTH). */
+  history: boolean[];
+  /** Share of the recorded results that were up, in percent. */
+  uptime_percent: number | null;
 }
 
 export interface StatusReport {
@@ -98,6 +102,7 @@ function checkTcp(check: Extract<Check, { type: 'tcp' }>, isAllowed: (ip: string
 
 const MAX_PARALLEL = 8;
 const MIN_GAP_MS = 5000; // a forced refresh cannot hammer the targets
+const HISTORY_LENGTH = 50;
 
 export class StatusService {
   #isAllowed: (ip: string) => boolean;
@@ -105,6 +110,8 @@ export class StatusService {
   #running = new Map<string, Promise<StatusReport>>();
   /** Last known state per check, to report how long it has been up or down. */
   #states = new Map<string, { ok: boolean; since: string }>();
+  /** Recent results per check, oldest first. Kept in memory, so it starts empty on each run. */
+  #history = new Map<string, boolean[]>();
 
   constructor(isAllowed: (ip: string) => boolean) {
     this.#isAllowed = isAllowed;
@@ -147,6 +154,19 @@ export class StatusService {
     const before = this.#states.get(key);
     const state = before && before.ok === outcome.ok ? before : { ok: outcome.ok, since: now };
     this.#states.set(key, state);
-    return { name: check.name, type: check.type, target, ...outcome, since: state.since };
+    const history = this.#history.get(key) ?? [];
+    history.push(outcome.ok);
+    if (history.length > HISTORY_LENGTH) history.shift();
+    this.#history.set(key, history);
+    const up = history.filter(Boolean).length;
+    return {
+      name: check.name,
+      type: check.type,
+      target,
+      ...outcome,
+      since: state.since,
+      history: [...history],
+      uptime_percent: Math.round((up / history.length) * 100),
+    };
   }
 }

@@ -14,7 +14,8 @@ import { HttpError } from './errors.ts';
 import { parseOpml } from './feed.ts';
 import { registerDataRoutes } from './data-routes.ts';
 import { FeedService } from './feeds.ts';
-import { ReadState } from './read-state.ts';
+import { checkLinks } from './link-check.ts';
+import { ReadState, SavedState } from './read-state.ts';
 import { StatusService, addressPolicy } from './status.ts';
 import { applyRules } from './watch.ts';
 import { byOrder, findWidget, nextOrder, parseBody, revisionOf, slugId, widgetId } from './helpers.ts';
@@ -87,6 +88,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
 
   const auth = createAuth(options.auth);
   const readState = new ReadState(store.stateDir);
+  const savedState = new SavedState(store.stateDir);
   const statusService = new StatusService(addressPolicy(options.statusAllow ?? []));
   const app = Fastify({ bodyLimit: 6 * 1024 * 1024, trustProxy: options.trustProxy ?? false });
   const authed = (request: FastifyRequest) => !auth || auth.valid(readCookie(request.headers.cookie, SESSION_COOKIE));
@@ -321,9 +323,8 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
 
   const itemKey = (feedUrl: string, itemId: string) => createHash('sha1').update(`${feedUrl}\0${itemId}`).digest('hex').slice(0, 16);
 
-  async function widgetItems(id: string, force: boolean) {
+  async function loadFeedItems(id: string, force: boolean) {
     const widget = rssWidget(id);
-    const { rules, hide_read: hideRead } = widget.settings;
     const results = await Promise.all(
       widget.settings.feeds.map(async (feed) => {
         const cached = force ? null : await feeds.read(feed.feed_url);
@@ -338,19 +339,27 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
         return { ...item, source: feed.name, key, read: read.has(key) };
       }),
     );
+    return { widget, results, perFeed };
+  }
+
+  async function widgetItems(id: string, force: boolean) {
+    const { widget, results, perFeed } = await loadFeedItems(id, force);
+    const { rules, hide_read: hideRead } = widget.settings;
     const verdict = applyRules(perFeed.flat(), rules);
+    const savedItems = await savedState.list(widget.id);
+    const savedKeys = new Set(savedItems.map((entry) => entry.key));
 
     // Rules and "hide read" run before the per-feed limit, so hidden articles do not leave gaps.
     let offset = 0;
     let hiddenByRules = 0;
     const items = perFeed
       .flatMap((list, f) => {
-        const shown: ((typeof list)[number] & { matches: string[] })[] = [];
+        const shown: ((typeof list)[number] & { matches: string[]; saved: boolean })[] = [];
         list.forEach((item, i) => {
           if (shown.length >= results[f].feed.max_items) return;
           if (verdict.hidden[offset + i]) return void hiddenByRules++;
           if (hideRead && item.read) return;
-          shown.push({ ...item, matches: verdict.hits[offset + i] });
+          shown.push({ ...item, matches: verdict.hits[offset + i], saved: savedKeys.has(item.key) });
         });
         offset += list.length;
         return shown;
@@ -368,6 +377,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       unread: items.filter((item) => !item.read).length,
       hidden: hiddenByRules,
       broken_rules: verdict.broken,
+      saved_items: savedItems,
     };
   }
 
@@ -393,6 +403,40 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     const { items } = await widgetItems(request.params.id, false);
     await readState.mark(request.params.id, items.map((item) => item.key), true, liveWidgets());
     return widgetItems(request.params.id, false);
+  });
+
+  const saveBody = z.strictObject({ keys: z.array(z.string().regex(/^[a-f0-9]{16}$/)).max(500), saved: z.boolean() });
+
+  /** Saves or unsaves articles. The server keeps the title and link, so a saved article shows without its feed. */
+  app.post<{ Params: { id: string } }>('/api/widgets/:id/save', async (request) => {
+    const { keys, saved } = parseBody(saveBody, request.body);
+    const id = rssWidget(request.params.id).id;
+    if (saved) {
+      const { perFeed } = await loadFeedItems(id, false);
+      const wanted = new Set(keys);
+      const entries = perFeed
+        .flat()
+        .filter((item) => wanted.has(item.key))
+        .map((item) => ({ key: item.key, title: item.title, link: item.link, source: item.source }));
+      await savedState.save(id, entries, liveWidgets());
+    } else {
+      await savedState.remove(id, keys, liveWidgets());
+    }
+    return widgetItems(id, false);
+  });
+
+  // ---- bookmarks ----------------------------------------------------------
+  /** Checks the links of one bookmarks widget for dead targets. */
+  app.post('/api/bookmarks/check', async (request) => {
+    const { widget_id: widgetIdValue } = parseBody(z.strictObject({ widget_id: z.string().regex(ID_PATTERN) }), request.body);
+    await store.refresh();
+    const widget = findWidget(store.data, widgetIdValue);
+    if (widget.type !== 'bookmarks') throw new HttpError(400, 'Not a bookmarks widget');
+    const results = await checkLinks(widget.settings.links.map((link) => link.url), {
+      timeoutMs: store.data.settings.http_timeout_seconds * 1000,
+      allowPrivate: options.allowPrivate ?? false,
+    });
+    return { results };
   });
 
   app.post('/api/feeds/import', async (request) => {
@@ -483,7 +527,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     return { ok: true };
   });
 
-  registerDataRoutes(app, store, state, readState);
+  registerDataRoutes(app, store, state, readState, savedState);
 
   // ---- frontend -----------------------------------------------------------
   if (options.staticDir && existsSync(join(options.staticDir, 'index.html'))) {

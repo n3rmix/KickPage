@@ -118,6 +118,25 @@ describe('parseBackup', () => {
     assert.deepEqual(backup.ignored, ['data/cache/feeds.json']);
   });
 
+  it('reads saved articles and drops invalid entries', () => {
+    const backup = parseBackup(
+      goodZip([
+        {
+          name: 'state/saved.json',
+          data: text(JSON.stringify({ news: { 'a-key': { key: 'a-key', title: 'Kept', link: 'https://example.org/a', source: 'Feed', saved_at: 42 }, bad: { title: 'Bad link', link: 'javascript:x' } }, 'bad id!': { x: { title: 'x' } } })),
+        },
+      ]),
+    );
+    assert.deepEqual(backup.saved, {
+      news: {
+        'a-key': { key: 'a-key', title: 'Kept', link: 'https://example.org/a', source: 'Feed', saved_at: 42 },
+        bad: { key: 'bad', title: 'Bad link', link: '', source: '', saved_at: backup.saved!.news.bad.saved_at },
+      },
+    });
+    assert.equal(backup.ignored.includes('state/saved.json'), false);
+    assert.throws(() => parseBackup(goodZip([{ name: 'state/saved.json', data: text('not json') }])), /state\/saved\.json/);
+  });
+
   it('ignores note names that are not valid ids (no path tricks)', () => {
     const backup = parseBackup(goodZip([{ name: 'notes/../../evil.md', data: text('x') }, { name: 'notes/Bad Name.md', data: text('x') }]));
     assert.deepEqual([...backup.notes.keys()], ['scratch']);
