@@ -107,6 +107,19 @@ describe('API', () => {
     await call('PUT', `/api/notes/${a}`, { content: '# hi' });
     assert.equal(await readFile(join(dir, 'notes', `${a}.md`), 'utf8'), '# hi');
 
+    // Search looks through all notes, ignores case, and needs every word.
+    await call('PUT', `/api/notes/${a}`, { content: '# Shopping\nBuy apples and milk' });
+    await call('PUT', `/api/notes/${b}`, { content: 'No fruit here' });
+    const apples = await call('GET', '/api/notes/search?q=APPLES');
+    assert.equal(apples.body.results.length, 1);
+    assert.equal(apples.body.results[0].widget_id, a);
+    assert.equal(apples.body.results[0].title, 'A');
+    assert.match(apples.body.results[0].snippet, /apples/);
+    assert.equal((await call('GET', '/api/notes/search?q=apples%20milk')).body.results.length, 1);
+    assert.equal((await call('GET', '/api/notes/search?q=apples%20zebra')).body.results.length, 0);
+    assert.deepEqual((await call('GET', '/api/notes/search?q=')).body.results, []);
+    assert.equal((await call('GET', '/api/notes/search')).body.results.length, 0);
+
     assert.equal((await call('DELETE', `/api/categories/${work}`)).status, 400);
     const deleted = await call('DELETE', `/api/categories/${work}?move_to=home`);
     assert.ok(deleted.body.widgets.every((w: { category_id: string }) => w.category_id === 'home'));

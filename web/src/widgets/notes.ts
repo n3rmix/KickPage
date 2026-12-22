@@ -31,15 +31,24 @@ const minimized = new Set<string>(
   })(),
 );
 
-function setMinimized(id: string, value: boolean): void {
-  if (value) minimized.add(id);
-  else minimized.delete(id);
+function persistMinimized(): void {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify([...minimized]));
   } catch {
     // Storage can be full or blocked; the toggle still works for this page view.
   }
+}
+
+function setMinimized(id: string, value: boolean): void {
+  if (value) minimized.add(id);
+  else minimized.delete(id);
+  persistMinimized();
   rerender();
+}
+
+/** Opens a minimized note before the page scrolls to it. */
+export function revealNote(id: string): void {
+  if (minimized.delete(id)) persistMinimized();
 }
 
 interface Tool {
@@ -131,7 +140,7 @@ async function save(id: string, note: Note): Promise<void> {
   }
 }
 
-export const flushNotes = () => notes.forEach((note, id) => void save(id, note));
+export const flushNotes = () => Promise.all([...notes].map(([id, note]) => save(id, note)));
 
 async function load(id: string, note: Note): Promise<void> {
   if (note.editing || note.dirty || Date.now() - note.at < 10_000) return;

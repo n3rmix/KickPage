@@ -15,6 +15,7 @@ import { parseOpml } from './feed.ts';
 import { registerDataRoutes } from './data-routes.ts';
 import { FeedService } from './feeds.ts';
 import { checkLinks } from './link-check.ts';
+import { findNotes } from './note-search.ts';
 import { ReadState, SavedState } from './read-state.ts';
 import { StatusService, addressPolicy } from './status.ts';
 import { applyRules } from './watch.ts';
@@ -511,6 +512,24 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     if (widget.type !== 'notes') throw new HttpError(400, 'Not a notes widget');
     return join(store.notesDir, `${widget.id}.md`); // id is schema-checked, so no path traversal
   };
+
+  app.get('/api/notes/search', async (request) => {
+    const raw = (request.query as { q?: unknown }).q;
+    const query = typeof raw === 'string' ? raw.trim().slice(0, 200) : '';
+    if (!query) return { results: [] };
+    await store.refresh();
+    const notes = store.data.widgets.filter((widget) => widget.type === 'notes');
+    const docs = await Promise.all(
+      notes.map(async (widget) => {
+        const content = await readFile(join(store.notesDir, `${widget.id}.md`), 'utf8').catch((error: NodeJS.ErrnoException) => {
+          if (error.code === 'ENOENT') return '';
+          throw error;
+        });
+        return { id: widget.id, title: widget.title, content };
+      }),
+    );
+    return { results: findNotes(docs, query) };
+  });
 
   app.get<{ Params: { id: string } }>('/api/notes/:id', async (request) => {
     const path = notePath(request.params.id);

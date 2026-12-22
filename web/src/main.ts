@@ -3,6 +3,7 @@ import type { Settings, Widget } from '../../server/schema.ts';
 import { api, setUnauthorizedHandler } from './api.ts';
 import type { AppState } from './api.ts';
 import { openMenu } from './dialogs.ts';
+import { openNotesSearch } from './notes-search.ts';
 import { showLogin } from './login.ts';
 import { change, onRender, reload, rerender, setState, ui } from './context.ts';
 import { button, h, relativeTime, toast } from './dom.ts';
@@ -11,7 +12,7 @@ import * as manage from './manage.ts';
 import './styles.css';
 import { bookmarksBody, checkBookmarks } from './widgets/bookmarks.ts';
 import { clearNotes, flushNotes, notesBody } from './widgets/notes.ts';
-import { clearFeedCache, loadFeeds, markAllRead, rssBody } from './widgets/rss.ts';
+import { clearFeedCache, loadFeeds, markAllRead, rssBody, showNewest } from './widgets/rss.ts';
 import { searchBody } from './widgets/search.ts';
 import { loadStatus, statusBody } from './widgets/status.ts';
 
@@ -42,6 +43,73 @@ const toggleRetro = () =>
       ? ((localStorage.getItem('kickpage-theme') as Settings['theme'] | null) ?? 'dark')
       : 'retro-terminal',
   );
+
+// ---- collapsed widgets --------------------------------------------------------
+// Folded widgets are remembered in this browser, like the minimized notes.
+const COLLAPSED_KEY = 'kickpage-widgets-collapsed';
+const collapsed = new Set<string>(
+  (() => {
+    try {
+      const parsed: unknown = JSON.parse(localStorage.getItem(COLLAPSED_KEY) ?? '[]');
+      return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === 'string') : [];
+    } catch {
+      return [];
+    }
+  })(),
+);
+
+function persistCollapsed(): void {
+  try {
+    localStorage.setItem(COLLAPSED_KEY, JSON.stringify([...collapsed]));
+  } catch {
+    // Storage can be full or blocked; the fold still works for this page view.
+  }
+}
+
+/** Folds or opens one card in place, so the height change animates. */
+function paintCollapsed(id: string): void {
+  const folded = collapsed.has(id);
+  const element = document.querySelector<HTMLElement>(`[data-id="${id}"]`);
+  if (!element) return;
+  element.classList.toggle('collapsed', folded);
+  const region = element.querySelector<HTMLElement>('.widget-body');
+  region?.setAttribute('aria-hidden', String(folded));
+  region?.toggleAttribute('inert', folded);
+  const control = element.querySelector<HTMLButtonElement>('.collapse-toggle');
+  if (!control) return;
+  control.textContent = folded ? 'Expand' : 'Collapse';
+  control.setAttribute('aria-expanded', String(!folded));
+  control.title = folded ? 'Expand this widget' : 'Fold this widget';
+}
+
+function toggleCollapsed(id: string): void {
+  if (collapsed.has(id)) collapsed.delete(id);
+  else collapsed.add(id);
+  persistCollapsed();
+  paintCollapsed(id);
+  updateCollapseAll();
+}
+
+const allCollapsed = () => {
+  const widgets = visibleWidgets();
+  return widgets.length > 0 && widgets.every((w) => collapsed.has(w.id));
+};
+
+function updateCollapseAll(): void {
+  const control = document.getElementById('collapse-all');
+  if (control) control.textContent = allCollapsed() ? 'Expand all' : 'Collapse all';
+}
+
+function toggleAllCollapsed(): void {
+  const open = !allCollapsed(); // fold everything unless all are already folded
+  for (const widget of visibleWidgets()) {
+    if (open) collapsed.add(widget.id);
+    else collapsed.delete(widget.id);
+    paintCollapsed(widget.id);
+  }
+  persistCollapsed();
+  updateCollapseAll();
+}
 
 // ---- navigation -------------------------------------------------------------
 function selectCategory(id: string): void {
@@ -116,6 +184,11 @@ function header(): void {
       h(
         'div',
         { class: 'flex flex-wrap items-center gap-2' },
+        button('Search notes', openNotesSearch, { title: 'Search all notes' }),
+        button(allCollapsed() ? 'Expand all' : 'Collapse all', toggleAllCollapsed, {
+          id: 'collapse-all',
+          title: 'Fold or open all widgets on this page',
+        }),
         button('Add RSS feed', () => manage.addFeedDialog()),
         button('Data', dataMenu, { title: 'Import, export, backup' }),
         button('Reload config', () => void reloadConfig(), { title: 'Re-read the YAML files' }),
@@ -223,19 +296,34 @@ function card(widget: Widget): HTMLElement {
       button('Del', () => manage.deleteWidgetDialog(widget)),
     );
   }
+  const folded = collapsed.has(widget.id);
+  tools.push(
+    button(folded ? 'Expand' : 'Collapse', () => toggleCollapsed(widget.id), {
+      class: 'collapse-toggle',
+      'aria-expanded': String(!folded),
+      title: folded ? 'Expand this widget' : 'Fold this widget',
+    }),
+  );
   return h(
     'section',
-    { class: `widget span-${widget.span}`, 'data-id': widget.id, 'aria-label': widget.title },
+    { class: `widget span-${widget.span}${folded ? ' collapsed' : ''}`, 'data-id': widget.id, 'aria-label': widget.title },
     h(
       'header',
       { class: 'widget-header' },
       h('h2', { class: 'widget-title' }, widget.title),
       ui.category === 'all' && h('span', { class: 'chip' }, category.name),
-      widget.type === 'rss' && h('span', { class: 'chip unread-chip', hidden: true }),
+      widget.type === 'rss' &&
+        h('button', {
+          type: 'button',
+          class: 'chip unread-chip',
+          hidden: true,
+          title: 'Show the newest article',
+          onclick: () => showNewest(widget.id),
+        }),
       widget.type === 'rss' && h('span', { class: 'chip saved-chip', hidden: true }),
       h('div', { class: 'widget-tools' }, ...tools),
     ),
-    h('div', { class: 'widget-body' }, body(widget)),
+    h('div', { class: 'widget-body', 'aria-hidden': String(folded), inert: folded }, body(widget)),
   );
 }
 
@@ -257,15 +345,17 @@ function grid(): void {
     board.replaceChildren(h('p', { class: 'muted empty' }, 'Nothing here yet. Turn on Edit mode to add a widget.'));
     return;
   }
-  if (!ui.editing) return;
 
+  // Dragging works in normal view too. Widgets shift while you drag, and the order is saved on drop.
   const before = widgets.map((w) => w.id).join();
   sortable = new Sortable(board, {
     draggable: '.widget',
     handle: '.widget-header',
-    filter: 'button',
+    filter: 'button, a, input, select, textarea',
     preventOnFilter: false,
-    animation: reducedMotion.matches ? 0 : 150,
+    animation: reducedMotion.matches ? 0 : 180,
+    ghostClass: 'sortable-ghost',
+    fallbackClass: 'sortable-fallback',
     forceFallback: true, // same pointer behaviour for mouse and touch in every browser
     fallbackTolerance: 4,
     onStart: () => document.body.classList.add('dragging'),

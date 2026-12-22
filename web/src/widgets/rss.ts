@@ -38,6 +38,10 @@ interface Cached {
   data?: FeedData;
   failure?: string;
   busy?: boolean;
+  /** Article keys that were present on the last load. */
+  known?: Set<string>;
+  /** Article keys that arrived after the first load, until the pulse is cleared. */
+  fresh?: Set<string>;
 }
 
 const cache = new Map<string, Cached>();
@@ -93,6 +97,43 @@ function setRead(widgetId: string, keys: string[], read: boolean): void {
   });
 }
 
+/** Marks articles that were not in the previous load, so they slide in and pulse. */
+function trackNewItems(entry: Cached, data: FeedData): void {
+  const keys = data.items.map((item) => item.key);
+  const fresh = entry.fresh ?? new Set<string>();
+  if (!entry.known) {
+    // First load: everything is old news.
+    entry.known = new Set(keys);
+    entry.fresh = fresh;
+    return;
+  }
+  for (const key of keys) {
+    if (!entry.known.has(key)) fresh.add(key);
+    entry.known.add(key);
+  }
+  const current = new Set(keys);
+  for (const key of fresh) if (!current.has(key)) fresh.delete(key);
+  entry.fresh = fresh;
+}
+
+/** Scrolls to the newest new or unread article and clears the new-item pulse. */
+export function showNewest(id: string): void {
+  const root = card(id);
+  if (!root) return;
+  const rows = [...root.querySelectorAll<HTMLElement>('.rss-content ul.articles:first-of-type > .article')];
+  const target =
+    rows.find((row) => row.classList.contains('fresh') && !row.classList.contains('read')) ??
+    rows.find((row) => row.classList.contains('fresh')) ??
+    rows.find((row) => !row.classList.contains('read')) ??
+    rows[0];
+  target?.scrollIntoView({
+    block: 'center',
+    behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
+  });
+  for (const row of rows) row.classList.remove('fresh');
+  cache.get(id)?.fresh?.clear();
+}
+
 /** Saves or unsaves articles and shows the updated list from the server. */
 async function setSaved(widgetId: string, keys: string[], saved: boolean): Promise<void> {
   try {
@@ -111,6 +152,7 @@ export async function markAllRead(widget: RssWidget): Promise<void> {
   try {
     const entry = cache.get(widget.id) ?? { key: '', at: 0 };
     entry.data = await api<FeedData>('POST', `/api/widgets/${widget.id}/read-all`);
+    entry.fresh?.clear();
     entry.at = Date.now();
     cache.set(widget.id, entry);
     paint(widget.id);
@@ -138,7 +180,15 @@ function content(widget: RssWidget, entry: Cached): HTMLElement[] {
   const items = entry.data.items.map((item) =>
     h(
       'li',
-      { class: `article${item.read ? ' read' : ''}${item.matches.length ? ' hit' : ''}${item.saved ? ' saved' : ''}`, 'data-key': item.key },
+      {
+        class: `article${item.read ? ' read' : ''}${item.matches.length ? ' hit' : ''}${item.saved ? ' saved' : ''}${entry.fresh?.has(item.key) ? ' fresh' : ''}`,
+        'data-key': item.key,
+        onanimationend: (event: AnimationEvent) => {
+          if (event.animationName !== 'fresh-pulse') return;
+          (event.currentTarget as HTMLElement).classList.remove('fresh');
+          entry.fresh?.delete(item.key);
+        },
+      },
       h(
         'div',
         { class: 'article-head' },
@@ -236,7 +286,9 @@ export async function loadFeeds(widget: RssWidget, force = false): Promise<void>
   if (entry.busy || (!force && Date.now() - entry.at < STALE_MS)) return;
   entry.busy = true;
   try {
-    entry.data = await api<FeedData>(force ? 'POST' : 'GET', `/api/widgets/${widget.id}/${force ? 'refresh' : 'items'}`);
+    const data = await api<FeedData>(force ? 'POST' : 'GET', `/api/widgets/${widget.id}/${force ? 'refresh' : 'items'}`);
+    trackNewItems(entry, data);
+    entry.data = data;
     entry.failure = undefined;
   } catch (error) {
     entry.failure = (error as Error).message;
