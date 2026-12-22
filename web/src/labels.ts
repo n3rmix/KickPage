@@ -1,3 +1,3 @@
-export const THEME_NAMES = { dark: 'Dark', light: 'Light', system: 'System', 'retro-terminal': 'Retro terminal' };
+export const THEME_NAMES = { dark: 'Dark', light: 'Light', system: 'System', ember: 'Ember', 'retro-terminal': 'Retro terminal' };
 export const ACCENT_NAMES = { green: 'Green', amber: 'Amber', cyan: 'Cyan' };
 export const TYPE_NAMES = { bookmarks: 'Bookmarks', rss: 'RSS feeds', search: 'Search', notes: 'Notes', status: 'Status checks' };

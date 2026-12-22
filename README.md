@@ -200,7 +200,7 @@ IDs use lowercase letters, digits, `-` and `_`.
 | Key | Default | Values |
 | --- | --- | --- |
 | `title` | `KickPage` | text |
-| `theme` | `dark` | `dark`, `light`, `system`, `retro-terminal` |
+| `theme` | `dark` | `dark`, `light`, `system`, `ember`, `retro-terminal` |
 | `terminal_accent` | `green` | `green`, `amber`, `cyan` |
 | `scanlines` | `true` | CRT overlay in the terminal theme |
 | `show_favicons` | `true` | boolean |
@@ -310,7 +310,9 @@ server: `STATUS_ALLOW_CIDRS=192.168.1.0/24,10.0.0.5`.
 ## Themes
 
 Pick one in the header, or press `>_` to switch the retro terminal theme on and off. The choice is saved to
-`config.yaml`. The terminal theme uses JetBrains Mono (bundled), square borders and optional static
+`config.yaml`. Choose **Ember** for a warm dark look: near-black cards, cream ink, an orange accent, a
+floating glass header and a faint hairline grid behind the page. The terminal theme uses JetBrains Mono
+(bundled), square borders and optional static
 scanlines; accent and scanlines are under **Edit → Settings**. `prefers-reduced-motion` disables the
 blinking cursor and drag animation.
 
