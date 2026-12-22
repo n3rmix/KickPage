@@ -290,12 +290,17 @@ server: `STATUS_ALLOW_CIDRS=192.168.1.0/24,10.0.0.5`.
 - **Add RSS feed**: one or many URLs (one per line) and/or an OPML file, into a new or existing widget.
   Each URL is fetched and verified first; failures are listed.
 - **Live RSS updates**: an open RSS widget checks for new articles about every minute. New articles
-  slide in at the top and pulse for a moment. The `new` counter in the widget header shows the unread
-  count; click it to scroll to the newest article and clear the pulse.
+  slide in at the top and pulse for a moment. The first load only records what is there, so old articles
+  do not pulse. The `N new` chip in the widget header counts unread articles; click it to scroll to the
+  newest new or unread article and clear the pulse.
 - **Drag to reorder**: grab any widget by its title bar. Widgets shift while you drag, and the new order
   is saved when you drop it. Drop a widget on a category tab to move it there. This works in normal view
-  and in edit mode. The **Collapse** button on a widget folds it into its title bar; the fold is saved in
-  this browser. **Collapse all** / **Expand all** in the header does the same for every widget on the page.
+  and in edit mode.
+- **Fold widgets**: the **Collapse** button on a widget folds it into a thin title bar, and **Expand**
+  opens it again. The fold is saved in this browser. **Collapse all** / **Expand all** in the header
+  folds or opens every widget on the page.
+- **Links open in a new tab**: bookmarks, articles, links in notes and search results open in another
+  tab, so KickPage stays open.
 - **Edit mode**: add, edit and delete categories, widgets, links and feeds. `↑`/`↓` change the order from
   the keyboard, and the `1×` button cycles the width.
 - **Check links**: a bookmarks widget has a **Check links** button. The server tests each http(s) link and
@@ -311,8 +316,9 @@ server: `STATUS_ALLOW_CIDRS=192.168.1.0/24,10.0.0.5`.
   headings, bulleted, numbered and check lists, quotes, code and links. Select text first, or click with
   nothing selected to insert a placeholder; click a button again to undo its formatting. `Ctrl`/`Cmd`+`B`,
   `I` and `K` work as shortcuts, and `Enter` continues a list (a second `Enter` on an empty item ends it).
-  Checkboxes in a note can be ticked directly in the rendered view. **Search notes** in the header searches
-  the text of all notes; click a result to jump to that note. A minimized note opens when you jump to it.
+  Checkboxes in a note can be ticked directly in the rendered view. **Minimize** folds a note to a small
+  **Show** button; KickPage remembers this in the browser. **Search notes** in the header searches the text
+  of all notes; click a result to jump to that note. A minimized note opens when you jump to it.
 
 ## Themes
 
