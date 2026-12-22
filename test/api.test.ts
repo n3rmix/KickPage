@@ -66,6 +66,25 @@ describe('API', () => {
     feedStatus = 200;
   });
 
+  it('saves and unsaves an article, keeping its title', async () => {
+    const imported = await call('POST', '/api/feeds/import', { urls: feedUrl, name: 'Saved feed' });
+    const id = imported.body.widget_id;
+    const before = await call('GET', `/api/widgets/${id}/items`);
+    const key = before.body.items[0].key;
+    assert.equal(before.body.items[0].saved, false);
+    assert.deepEqual(before.body.saved_items, []);
+
+    const saved = await call('POST', `/api/widgets/${id}/save`, { keys: [key], saved: true });
+    assert.equal(saved.body.items[0].saved, true);
+    assert.equal(saved.body.saved_items.length, 1);
+    assert.equal(saved.body.saved_items[0].title, 'Hi');
+    assert.equal(saved.body.saved_items[0].key, key);
+
+    const removed = await call('POST', `/api/widgets/${id}/save`, { keys: [key], saved: false });
+    assert.equal(removed.body.items[0].saved, false);
+    assert.equal(removed.body.saved_items.length, 0);
+  });
+
   it('rejects an invalid feed added through widget settings', async () => {
     const { status } = await call('POST', '/api/widgets', {
       type: 'rss',

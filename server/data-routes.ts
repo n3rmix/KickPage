@@ -8,7 +8,7 @@ import type { ExportFolder } from './bookmarks.ts';
 import { HttpError } from './errors.ts';
 import { buildOpml } from './feed.ts';
 import { byOrder, findWidget, nextOrder, parseBody, widgetId } from './helpers.ts';
-import type { ReadState } from './read-state.ts';
+import type { ReadState, SavedState } from './read-state.ts';
 import { MAX_BACKUP_BYTES, parseBackup } from './restore.ts';
 import type { ConfigStore } from './store.ts';
 import { createZip } from './zip.ts';
@@ -64,7 +64,7 @@ async function saveSafetyCopy(store: ConfigStore): Promise<string> {
   return name;
 }
 
-export function registerDataRoutes(app: FastifyInstance, store: ConfigStore, state: () => object, readState: ReadState): void {
+export function registerDataRoutes(app: FastifyInstance, store: ConfigStore, state: () => object, readState: ReadState, savedState: SavedState): void {
   app.post('/api/bookmarks/import', async (request) => {
     const body = parseBody(importSchema, request.body);
     await store.refresh();
@@ -168,6 +168,7 @@ export function registerDataRoutes(app: FastifyInstance, store: ConfigStore, sta
     const safetyCopy = await saveSafetyCopy(store);
     await store.replaceAll(backup.raw, backup.notes);
     await readState.replace(backup.read);
+    await savedState.replace(backup.saved);
     const { widgets, categories } = backup.bundle;
     return {
       ...state(),

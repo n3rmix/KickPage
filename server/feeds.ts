@@ -1,6 +1,6 @@
 /** Fetches feeds, caches them in the data directory's cache folder and refreshes them in the background. */
 import { createHash } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
+import { readdir, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { writeFileAtomic } from './atomic.ts';
 import { decodeBody, parseFeed } from './feed.ts';
@@ -25,6 +25,8 @@ interface FeedOptions {
 
 const MAX_PARALLEL = 4;
 const ACCEPT = 'application/rss+xml, application/atom+xml, application/xml;q=0.9, text/xml;q=0.9, */*;q=0.5';
+/** How often the scheduler deletes cache files of feeds that no widget uses any more. */
+const PRUNE_EVERY_MS = 60 * 60_000;
 
 export class FeedService {
   #dir: string;
@@ -40,8 +42,36 @@ export class FeedService {
     this.#options = options;
   }
 
+  #filename(url: string): string {
+    return `${createHash('sha256').update(url).digest('hex').slice(0, 32)}.json`;
+  }
+
   #path(url: string): string {
-    return join(this.#dir, `${createHash('sha256').update(url).digest('hex').slice(0, 32)}.json`);
+    return join(this.#dir, this.#filename(url));
+  }
+
+  /** Removes cache files of feeds that no widget uses any more. The cache is disposable, so a removed feed refetches later. */
+  async prune(activeUrls: Iterable<string>): Promise<number> {
+    const keep = new Set<string>();
+    for (const url of activeUrls) keep.add(this.#filename(url));
+    let names: string[];
+    try {
+      names = await readdir(this.#dir);
+    } catch {
+      return 0; // no cache folder yet
+    }
+    let removed = 0;
+    for (const name of names) {
+      if (!name.endsWith('.json') || name.startsWith('.') || keep.has(name)) continue;
+      try {
+        await rm(join(this.#dir, name), { force: true });
+        removed++;
+      } catch {
+        // Cache is disposable: leave the file and try again next time.
+      }
+    }
+    for (const url of [...this.#memory.keys()]) if (!keep.has(this.#filename(url))) this.#memory.delete(url);
+    return removed;
   }
 
   async read(url: string): Promise<CacheEntry | null> {
@@ -83,12 +113,18 @@ export class FeedService {
 
   startScheduler(sources: () => Promise<{ url: string; intervalMinutes: number }[]>, everyMs = 30_000): void {
     let busy = false;
+    let lastPrune = 0; // so the first tick also removes stale cache files left from an earlier run
     const tick = async () => {
       if (busy) return;
       busy = true;
       try {
+        const list = await sources();
+        if (Date.now() - lastPrune >= PRUNE_EVERY_MS) {
+          lastPrune = Date.now();
+          await this.prune(list.map((source) => source.url));
+        }
         const due: string[] = [];
-        for (const source of await sources()) {
+        for (const source of list) {
           if (await this.isDue(source.url, source.intervalMinutes)) due.push(source.url);
         }
         await Promise.all(due.map((url) => this.refresh(url)));

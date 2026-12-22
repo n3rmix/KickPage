@@ -1,10 +1,42 @@
 import type { Bookmark, Widget } from '../../../server/schema.ts';
 import { api } from '../api.ts';
-import { change, setState, ui } from '../context.ts';
+import { change, rerender, setState, ui } from '../context.ts';
 import { openForm } from '../dialogs.ts';
-import { button, h } from '../dom.ts';
+import { button, h, toast } from '../dom.ts';
 
 type BookmarksWidget = Extract<Widget, { type: 'bookmarks' }>;
+
+interface LinkCheck {
+  url: string;
+  ok: boolean;
+  status: number | null;
+  detail: string;
+}
+
+/** Last check result per widget, kept until the page reloads. */
+const checks = new Map<string, { busy: boolean; results: Map<string, LinkCheck> }>();
+
+/** Asks the server to test every http(s) link and marks the dead ones in the list. */
+export async function checkBookmarks(widget: BookmarksWidget): Promise<void> {
+  let entry = checks.get(widget.id);
+  if (entry?.busy) return;
+  if (!entry) checks.set(widget.id, (entry = { busy: false, results: new Map() }));
+  entry.busy = true;
+  try {
+    const { results } = await api<{ results: LinkCheck[] }>('POST', '/api/bookmarks/check', { widget_id: widget.id });
+    entry.results = new Map(results.map((result) => [result.url, result]));
+    if (results.length) {
+      const dead = results.filter((result) => !result.ok).length;
+      toast(`${results.length} link${results.length === 1 ? '' : 's'} checked, ${dead} failed`);
+    } else {
+      toast('No http(s) links to check');
+    }
+  } catch (error) {
+    toast((error as Error).message);
+  }
+  entry.busy = false;
+  rerender();
+}
 
 function icon(link: Bookmark): HTMLElement {
   const letter = () => h('span', { class: 'bookmark-icon', 'aria-hidden': 'true' }, link.title.slice(0, 1).toUpperCase());
@@ -48,6 +80,7 @@ export function bookmarksBody(widget: BookmarksWidget): HTMLElement {
     next.splice(index + by, 0, ...next.splice(index, 1));
     return save(next);
   };
+  const checked = checks.get(widget.id)?.results;
 
   return h(
     'div',
@@ -70,6 +103,12 @@ export function bookmarksBody(widget: BookmarksWidget): HTMLElement {
               link.description && h('span', { class: 'block truncate muted text-xs' }, link.description),
             ),
           ),
+          checked?.get(link.url)?.ok === false &&
+            h(
+              'span',
+              { class: 'badge-error', title: checked.get(link.url)!.detail },
+              checked.get(link.url)!.status ? `Dead · HTTP ${checked.get(link.url)!.status}` : 'Unreachable',
+            ),
           ui.editing &&
             h(
               'span',

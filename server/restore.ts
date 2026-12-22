@@ -3,7 +3,7 @@ import { parse } from 'yaml';
 import { HttpError } from './errors.ts';
 import { ConfigError, ID_PATTERN, validateBundle } from './schema.ts';
 import type { ConfigBundle } from './schema.ts';
-import type { ReadData } from './read-state.ts';
+import type { ReadData, SavedData, SavedEntry } from './read-state.ts';
 import { ZipError, readZip } from './zip.ts';
 
 export const MAX_BACKUP_BYTES = 25 * 1024 * 1024;
@@ -16,6 +16,8 @@ export interface ParsedBackup {
   notes: Map<string, string>;
   /** null when the backup has no read markers. */
   read: ReadData | null;
+  /** null when the backup has no saved articles. */
+  saved: SavedData | null;
   /** Files in the zip that were not used. */
   ignored: string[];
 }
@@ -29,6 +31,26 @@ function cleanReadData(value: unknown): ReadData {
       key.length <= 300 && typeof at === 'number' && Number.isFinite(at) ? [[key, at]] : [],
     );
     if (entries.length) result[widget] = Object.fromEntries(entries.slice(0, 5000));
+  }
+  return result;
+}
+
+function cleanSavedData(value: unknown): SavedData {
+  const result: SavedData = {};
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new ConfigError(['state/saved.json: expected an object']);
+  for (const [widget, entries] of Object.entries(value)) {
+    if (!ID_PATTERN.test(widget) || !entries || typeof entries !== 'object' || Array.isArray(entries)) continue;
+    const clean: Record<string, SavedEntry> = {};
+    for (const [key, raw] of Object.entries(entries as Record<string, unknown>)) {
+      if (key.length > 300 || !raw || typeof raw !== 'object' || Array.isArray(raw)) continue;
+      const entry = raw as Record<string, unknown>;
+      const title = typeof entry.title === 'string' ? entry.title.slice(0, 300) : '';
+      const link = typeof entry.link === 'string' && /^https?:\/\//i.test(entry.link) ? entry.link.slice(0, 2048) : '';
+      const source = typeof entry.source === 'string' ? entry.source.slice(0, 120) : '';
+      const savedAt = typeof entry.saved_at === 'number' && Number.isFinite(entry.saved_at) ? entry.saved_at : Date.now();
+      if (title) clean[key] = { key, title, link, source, saved_at: savedAt };
+    }
+    if (Object.keys(clean).length) result[widget] = clean;
   }
   return result;
 }
@@ -90,6 +112,17 @@ export function parseBackup(zip: Buffer): ParsedBackup {
     }
   }
 
+  let saved: SavedData | null = null;
+  const savedFile = take('state/saved.json');
+  if (savedFile) {
+    try {
+      saved = cleanSavedData(JSON.parse(savedFile.toString('utf8')));
+    } catch (error) {
+      if (error instanceof ConfigError) throw error;
+      throw new ConfigError(['state/saved.json: not valid JSON']);
+    }
+  }
+
   const ignored = [...files.keys()].filter((name) => !used.has(name)).slice(0, 20);
-  return { raw, bundle, notes, read, ignored };
+  return { raw, bundle, notes, read, saved, ignored };
 }
