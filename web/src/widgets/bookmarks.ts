@@ -94,7 +94,7 @@ export function bookmarksBody(widget: BookmarksWidget): HTMLElement {
           { class: 'row' },
           h(
             'a',
-            { class: 'bookmark', href: link.url, rel: 'noreferrer', title: link.url },
+            { class: 'bookmark', href: link.url, target: '_blank', rel: 'noopener noreferrer', title: link.url },
             icon(link),
             h(
               'span',

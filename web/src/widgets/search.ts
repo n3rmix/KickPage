@@ -93,7 +93,8 @@ export function searchBody(widget: SearchWidget): HTMLElement {
       class: 'search',
       onsubmit: (event: Event) => {
         event.preventDefault();
-        if (input.value.trim()) window.location.assign(resolveSearch(input.value, url_template, routes).url);
+        // Open the search in a new tab, so KickPage stays open behind it.
+        if (input.value.trim()) window.open(resolveSearch(input.value, url_template, routes).url, '_blank', 'noopener,noreferrer');
       },
     },
     h('span', { class: 'prompt', 'aria-hidden': 'true' }, '>', h('span', { class: 'cursor' }, '_')),
