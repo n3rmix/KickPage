@@ -280,7 +280,7 @@ function paint(id: string): void {
 }
 
 export async function loadFeeds(widget: RssWidget, force = false): Promise<void> {
-  const key = JSON.stringify([widget.settings.feeds, widget.settings.rules, widget.settings.hide_read]);
+  const key = JSON.stringify([widget.settings.feeds, widget.settings.rules, widget.settings.hide_read, ui.data.settings.watchlist_rules]);
   let entry = cache.get(widget.id);
   if (!entry || entry.key !== key) cache.set(widget.id, (entry = { key, at: 0, data: entry?.data }));
   if (entry.busy || (!force && Date.now() - entry.at < STALE_MS)) return;
@@ -393,6 +393,8 @@ function sources(widget: RssWidget, addFeed: (widgetId: string) => void): HTMLEl
       ),
     ),
     button('+ Add rule', () => ruleForm(widget, null), { class: 'mt-2' }),
+    ui.data.settings.watchlist_rules.length > 0 &&
+      h('p', { class: 'muted mt-1 text-xs' }, `${ui.data.settings.watchlist_rules.length} global rule(s) from Watchlist also apply.`),
   );
 }
 

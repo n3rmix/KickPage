@@ -30,6 +30,18 @@ const linkUrl = z
 const httpUrl = z.string().trim().max(2048).refine(isHttp, 'must be an http:// or https:// URL');
 const order = z.number().int().default(0);
 
+export const ruleSchema = z
+  .strictObject({
+    match: z.string().trim().min(1).max(200),
+    regex: z.boolean().default(false),
+    action: z.enum(['highlight', 'hide']).default('highlight'),
+    label: z.string().trim().max(40).default(''),
+  })
+  .superRefine((rule, context) => {
+    const problem = rule.regex ? regexProblem(rule.match) : null;
+    if (problem) context.addIssue({ code: 'custom', path: ['match'], message: problem });
+  });
+
 export const settingsSchema = z.strictObject({
   title: z.string().trim().min(1).max(80).default('KickPage'),
   theme: z.enum(THEMES).default('dark'),
@@ -39,6 +51,8 @@ export const settingsSchema = z.strictObject({
   default_category: id.default(ALL_CATEGORY),
   rss_refresh_minutes: z.number().int().min(1).max(10080).default(30),
   http_timeout_seconds: z.number().int().min(1).max(120).default(10),
+  /** Watchlist rules that apply to every RSS widget, before its own rules. */
+  watchlist_rules: z.array(ruleSchema).max(50).default([]),
 });
 
 export const categorySchema = z.strictObject({
@@ -61,18 +75,6 @@ export const feedSchema = z.strictObject({
   max_items: z.number().int().min(1).max(50).default(8),
   refresh_interval_override: z.number().int().min(1).max(10080).optional(),
 });
-
-export const ruleSchema = z
-  .strictObject({
-    match: z.string().trim().min(1).max(200),
-    regex: z.boolean().default(false),
-    action: z.enum(['highlight', 'hide']).default('highlight'),
-    label: z.string().trim().max(40).default(''),
-  })
-  .superRefine((rule, context) => {
-    const problem = rule.regex ? regexProblem(rule.match) : null;
-    if (problem) context.addIssue({ code: 'custom', path: ['match'], message: problem });
-  });
 
 const widgetBase = {
   id,

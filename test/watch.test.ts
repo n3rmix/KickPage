@@ -168,4 +168,22 @@ describe('feed API with rules and read tracking', () => {
     assert.equal((await call('POST', `/api/widgets/${widget}/read`, { keys: ['../x'], read: true })).status, 400);
     assert.equal((await call('POST', '/api/widgets/missing/read', { keys: [], read: true })).status, 404);
   });
+
+  it('applies global watchlist rules to every RSS widget', async () => {
+    await call('PATCH', `/api/widgets/${widget}`, { settings: { rules: [], hide_read: false } });
+    const saved = await call('PATCH', '/api/settings', {
+      watchlist_rules: [{ match: 'CVE-\\d{4}-\\d+', regex: true, label: 'CVE' }, { match: 'quiet', action: 'hide' }],
+    });
+    assert.equal(saved.status, 200);
+    assert.equal(saved.body.settings.watchlist_rules.length, 2);
+    const { body } = await call('GET', `/api/widgets/${widget}/items`);
+    assert.deepEqual(body.items.map((i: { title: string }) => i.title), ['Another CVE-2025-2222', 'Sponsored post', 'CVE-2024-1111 in Widget']);
+    assert.deepEqual(body.items.map((i: { matches: string[] }) => i.matches), [['CVE'], [], ['CVE']]);
+    assert.equal(body.hidden, 1);
+    assert.deepEqual(body.broken_rules, []);
+
+    const bad = await call('PATCH', '/api/settings', { watchlist_rules: [{ match: '(a+)+$', regex: true }] });
+    assert.equal(bad.status, 400);
+    assert.match(bad.body.error, /too slow/);
+  });
 });

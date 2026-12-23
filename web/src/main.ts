@@ -15,6 +15,7 @@ import { clearNotes, flushNotes, notesBody } from './widgets/notes.ts';
 import { clearFeedCache, loadFeeds, markAllRead, rssBody, showNewest } from './widgets/rss.ts';
 import { searchBody } from './widgets/search.ts';
 import { loadStatus, statusBody } from './widgets/status.ts';
+import { watchlistRulesDialog } from './watchlist.ts';
 
 const $ = (id: string) => document.getElementById(id)!;
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
@@ -221,6 +222,7 @@ function toolbar(): void {
     button('+ Widget', manage.addWidgetDialog),
     button('+ Category', () => manage.categoryDialog()),
     button('Settings', manage.settingsDialog),
+    button('Watchlist', watchlistRulesDialog, { title: 'Rules for every RSS widget' }),
     ...(category
       ? [
           h('span', { class: 'muted ml-3 text-sm' }, `${category.name}:`),

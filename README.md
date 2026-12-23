@@ -207,6 +207,7 @@ IDs use lowercase letters, digits, `-` and `_`.
 | `default_category` | `all` | `all` or a category id |
 | `rss_refresh_minutes` | `30` | 1 to 10080 |
 | `http_timeout_seconds` | `10` | 1 to 120 |
+| `watchlist_rules` | `[]` | Watchlist rules that apply to every RSS widget (same fields as `rules` on a widget) |
 
 ### `categories.yaml`
 
@@ -248,12 +249,20 @@ you have read (`read.json`) and saved (`saved.json`); it is part of the backup.
 
 ### Watchlist and read tracking
 
-Each RSS widget can have rules. A rule matches the title and summary of an article, as plain text
+Each RSS widget can have rules, and so can the whole app. A **global rule** applies to every RSS widget;
+per-widget rules apply to that widget only. Both kinds run together, and the global rules run first. Edit
+global rules in **Edit → Watchlist**, or in `config.yaml` under `watchlist_rules`; edit per-widget rules in
+**Edit** on the widget. A rule matches the title and summary of an article, as plain text
 (case-insensitive) or as a regular expression (`regex: true`). `action: highlight` (the default) marks the
 article and shows the rule's `label` as a badge; `action: hide` removes it, and the widget says how many were
 hidden. Rules apply before the per-feed `max_items` limit, so a hidden article does not use up a slot.
 
 ```yaml
+# config.yaml: applies to every RSS widget
+watchlist_rules:
+  - { match: sponsored, action: hide }
+
+# widgets.yaml, on one widget
 rules:
   - { match: "CVE-\\d{4}-\\d{4,}", regex: true, label: CVE }
   - { match: sponsored, action: hide }

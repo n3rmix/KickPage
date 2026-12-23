@@ -7,3 +7,8 @@ show_favicons: true
 default_category: all      # "all" or a category id
 rss_refresh_minutes: 30
 http_timeout_seconds: 10
+
+# Global watchlist rules, applied to every RSS widget (same fields as "rules" on a widget).
+# watchlist_rules:
+#   - { match: "CVE-\\d{4}-\\d{4,}", regex: true, label: CVE }
+watchlist_rules: []

@@ -345,7 +345,8 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
 
   async function widgetItems(id: string, force: boolean) {
     const { widget, results, perFeed } = await loadFeedItems(id, force);
-    const { rules, hide_read: hideRead } = widget.settings;
+    const { hide_read: hideRead } = widget.settings;
+    const rules = [...store.data.settings.watchlist_rules, ...widget.settings.rules];
     const verdict = applyRules(perFeed.flat(), rules);
     const savedItems = await savedState.list(widget.id);
     const savedKeys = new Set(savedItems.map((entry) => entry.key));
