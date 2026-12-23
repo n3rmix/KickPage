@@ -18,6 +18,60 @@ interface Note {
 
 const notes = new Map<string, Note>();
 
+// Sticky-note colors are a personal view choice, remembered in this browser.
+const NOTE_COLOR_KEY = 'kickpage-note-colors';
+const NOTE_COLORS: [value: string, label: string][] = [
+  ['', 'No color'],
+  ['yellow', 'Yellow'],
+  ['green', 'Green'],
+  ['blue', 'Blue'],
+  ['pink', 'Pink'],
+  ['purple', 'Purple'],
+];
+const noteColors: Record<string, string> = (() => {
+  try {
+    const parsed: unknown = JSON.parse(localStorage.getItem(NOTE_COLOR_KEY) ?? '{}');
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as Record<string, string>) : {};
+  } catch {
+    return {};
+  }
+})();
+
+/** CSS class for the card of a note with a color label. */
+export function noteColorClass(id: string): string {
+  const color = noteColors[id];
+  return color ? ` note-color-${color}` : '';
+}
+
+function setNoteColor(id: string, color: string): void {
+  if (color) noteColors[id] = color;
+  else delete noteColors[id];
+  try {
+    localStorage.setItem(NOTE_COLOR_KEY, JSON.stringify(noteColors));
+  } catch {
+    // Storage can be full or blocked; the color still applies for this page view.
+  }
+  rerender();
+}
+
+function colorPicker(id: string): HTMLElement {
+  const current = noteColors[id] ?? '';
+  return h(
+    'div',
+    { class: 'note-colors', role: 'group', 'aria-label': 'Note color' },
+    ...NOTE_COLORS.map(([value, label]) =>
+      h('button', {
+        type: 'button',
+        class: `note-color-dot${value ? ` color-${value}` : ' none'}${current === value ? ' active' : ''}`,
+        'aria-label': label,
+        'aria-pressed': String(current === value),
+        title: label,
+        onclick: () => setNoteColor(id, value),
+      }),
+    ),
+  );
+}
+
 // Minimized notes widgets are remembered in this browser, so the choice survives a reload.
 const STORAGE_KEY = 'kickpage-notes-minimized';
 const minimized = new Set<string>(
@@ -227,5 +281,5 @@ export function notesBody(widget: Extract<Widget, { type: 'notes' }>): HTMLEleme
   } else {
     boxes.forEach((box) => (box.disabled = true)); // includes raw <input> typed into the note
   }
-  return h('div', {}, view, h('div', { class: 'mt-2 flex gap-2' }, write, toggle));
+  return h('div', {}, view, h('div', { class: 'mt-2 flex flex-wrap items-center gap-2' }, write, toggle, colorPicker(id)));
 }

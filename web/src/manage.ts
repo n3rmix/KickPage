@@ -1,5 +1,5 @@
 /** Dialogs for creating and editing feeds, widgets, categories and settings. */
-import { ACCENT_NAMES, THEME_NAMES, TYPE_NAMES } from './labels.ts';
+import { ACCENT_NAMES, CATEGORY_COLOR_NAMES, THEME_NAMES, TYPE_NAMES } from './labels.ts';
 import { api } from './api.ts';
 import type { AppState } from './api.ts';
 import { change, setState, ui } from './context.ts';
@@ -203,6 +203,7 @@ export function categoryDialog(category?: Category): void {
     fields: [
       { name: 'name', label: 'Name', value: category?.name, required: true },
       { name: 'icon', label: 'Icon (emoji)', value: category?.icon },
+      { name: 'color', label: 'Tab color', type: 'select', value: category?.color ?? 'orange', options: Object.entries(CATEGORY_COLOR_NAMES) },
     ],
     onSubmit: async (values) => {
       if (category) {

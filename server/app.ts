@@ -20,7 +20,7 @@ import { ReadState, SavedState } from './read-state.ts';
 import { StatusService, addressPolicy } from './status.ts';
 import { applyRules } from './watch.ts';
 import { byOrder, findWidget, nextOrder, parseBody, revisionOf, slugId, widgetId } from './helpers.ts';
-import { ALL_CATEGORY, ConfigError, ID_PATTERN, WIDGET_TYPES, settingsSchema } from './schema.ts';
+import { ALL_CATEGORY, CATEGORY_COLORS, ConfigError, ID_PATTERN, WIDGET_TYPES, settingsSchema } from './schema.ts';
 import type { Feed, Widget } from './schema.ts';
 import { ConfigStore } from './store.ts';
 
@@ -50,8 +50,8 @@ const CSP = [
   "frame-ancestors 'none'",
 ].join('; ');
 
-const patchCategory = z.strictObject({ name: z.string().optional(), icon: z.string().optional() });
-const newCategory = z.strictObject({ name: z.string().trim().min(1), icon: z.string().default('') });
+const patchCategory = z.strictObject({ name: z.string().optional(), icon: z.string().optional(), color: z.enum(CATEGORY_COLORS).optional() });
+const newCategory = z.strictObject({ name: z.string().trim().min(1), icon: z.string().default(''), color: z.enum(CATEGORY_COLORS).default('orange') });
 const idList = z.strictObject({ ids: z.array(z.string().regex(ID_PATTERN)).max(1000) });
 const newWidget = z.strictObject({
   type: z.enum(WIDGET_TYPES),
@@ -187,7 +187,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     const body = parseBody(newCategory, request.body);
     const id = await store.mutate((draft) => {
       const newId = slugId(body.name, draft.categories.map((c) => c.id));
-      draft.categories.push({ id: newId, name: body.name, icon: body.icon, order: nextOrder(draft.categories) });
+      draft.categories.push({ id: newId, name: body.name, icon: body.icon, color: body.color, order: nextOrder(draft.categories) });
       return newId;
     });
     return { ...state(), created: id };

@@ -1,8 +1,8 @@
 import type { Bookmark, Widget } from '../../../server/schema.ts';
 import { api } from '../api.ts';
-import { change, rerender, setState, ui } from '../context.ts';
+import { change, rerender, setState, ui, undoable } from '../context.ts';
 import { openForm } from '../dialogs.ts';
-import { button, h, toast } from '../dom.ts';
+import { button, emptyState, h, toast } from '../dom.ts';
 
 type BookmarksWidget = Extract<Widget, { type: 'bookmarks' }>;
 
@@ -120,14 +120,20 @@ export function bookmarksBody(widget: BookmarksWidget): HTMLElement {
                 openForm({
                   title: `Delete “${link.title}”?`,
                   submitLabel: 'Delete',
-                  onSubmit: () => save(links.filter((_, i) => i !== index)),
+                  onSubmit: async () => {
+                    await undoable(
+                      `Deleted “${link.title}”`,
+                      () => api('PATCH', `/api/widgets/${widget.id}`, { settings: { links: links.filter((_, i) => i !== index) } }, ui.data.revision),
+                      () => api('PATCH', `/api/widgets/${widget.id}`, { settings: { links } }, ui.data.revision),
+                    );
+                  },
                 }),
               ),
             ),
         ),
       ),
     ),
-    !links.length && h('p', { class: 'muted text-sm' }, 'No links yet. Turn on Edit mode to add one.'),
-    ui.editing && button('+ Add link', () => linkForm(widget, null), { class: 'mt-2' }),
+    !links.length && emptyState('No links yet.', 'Add link', () => linkForm(widget, null)),
+    links.length > 0 && ui.editing && button('+ Add link', () => linkForm(widget, null), { class: 'mt-2' }),
   );
 }

@@ -146,7 +146,7 @@ describe('config store', () => {
     const store = new ConfigStore(await temp());
     await store.init();
     await Promise.all(
-      [1, 2, 3, 4, 5].map((n) => store.mutate((d) => void d.categories.push({ id: `c${n}`, name: `C${n}`, icon: '', order: n }))),
+      [1, 2, 3, 4, 5].map((n) => store.mutate((d) => void d.categories.push({ id: `c${n}`, name: `C${n}`, icon: '', color: 'orange', order: n }))),
     );
     assert.equal(store.data.categories.length, 6);
   });

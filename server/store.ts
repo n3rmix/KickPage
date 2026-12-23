@@ -18,7 +18,7 @@ const HEADER =
 
 const DEFAULTS: Record<Section, unknown> = {
   settings: {},
-  categories: { categories: [{ id: 'home', name: 'Home', icon: '🏠', order: 0 }] },
+  categories: { categories: [{ id: 'home', name: 'Home', icon: '🏠', color: 'orange', order: 0 }] },
   widgets: { widgets: [] },
 };
 

@@ -1,6 +1,6 @@
 import type { Route, Widget } from '../../../server/schema.ts';
 import { api } from '../api.ts';
-import { change, setState, ui } from '../context.ts';
+import { setState, ui, undoable } from '../context.ts';
 import { openForm } from '../dialogs.ts';
 import { button, h } from '../dom.ts';
 import { resolveSearch } from './search-routes.ts';
@@ -63,7 +63,13 @@ function routeEditor(widget: SearchWidget): HTMLElement {
               openForm({
                 title: `Remove shortcut “${route.name || route.prefix || route.pattern}”?`,
                 submitLabel: 'Remove',
-                onSubmit: () => change('PATCH', `/api/widgets/${widget.id}`, { settings: { routes: routes.filter((_, i) => i !== index) } }, ui.data.revision),
+                onSubmit: async () => {
+                  await undoable(
+                    `Removed shortcut “${route.name || route.prefix || route.pattern}”`,
+                    () => api('PATCH', `/api/widgets/${widget.id}`, { settings: { routes: routes.filter((_, i) => i !== index) } }, ui.data.revision),
+                    () => api('PATCH', `/api/widgets/${widget.id}`, { settings: { routes } }, ui.data.revision),
+                  );
+                },
               }),
             ),
           ),

@@ -1,8 +1,8 @@
 import type { Feed, Rule, Widget } from '../../../server/schema.ts';
 import { api } from '../api.ts';
-import { change, setState, ui } from '../context.ts';
+import { change, setState, ui, undoable } from '../context.ts';
 import { openForm } from '../dialogs.ts';
-import { button, h, relativeTime, toast } from '../dom.ts';
+import { button, emptyState, h, relativeTime, toast } from '../dom.ts';
 
 type RssWidget = Extract<Widget, { type: 'rss' }>;
 
@@ -134,6 +134,46 @@ export function showNewest(id: string): void {
   cache.get(id)?.fresh?.clear();
 }
 
+/** Opens a small side panel with the article summary and a link to the original site. */
+function openPreview(item: Item): void {
+  document.querySelector('.preview-panel')?.remove();
+  const onKey = (event: KeyboardEvent) => {
+    if (event.key === 'Escape') close();
+  };
+  const close = () => {
+    panel.remove();
+    document.removeEventListener('keydown', onKey);
+  };
+  const panel = h(
+    'aside',
+    { class: 'preview-panel', role: 'dialog', 'aria-label': 'Article preview' },
+    h(
+      'div',
+      { class: 'flex items-start justify-between gap-3' },
+      h('h2', { class: 'text-base font-semibold' }, item.title),
+      button('Close', close),
+    ),
+    h(
+      'p',
+      { class: 'muted text-xs' },
+      item.source,
+      item.published && ' · ',
+      item.published && h('time', { datetime: item.published, 'data-time': item.published }, relativeTime(item.published)),
+    ),
+    item.matches.length > 0 && h('div', {}, ...item.matches.map((label) => h('span', { class: 'match' }, label))),
+    h('p', { class: 'preview-text text-sm' }, item.snippet || 'No summary for this article.'),
+    item.link &&
+      h(
+        'div',
+        { class: 'mt-auto' },
+        h('a', { class: 'btn btn-primary', href: item.link, target: '_blank', rel: 'noopener noreferrer' }, 'Open original ↗'),
+      ),
+  );
+  document.addEventListener('keydown', onKey);
+  document.body.append(panel);
+  panel.querySelector<HTMLElement>('button, a')?.focus();
+}
+
 /** Saves or unsaves articles and shows the updated list from the server. */
 async function setSaved(widgetId: string, keys: string[], saved: boolean): Promise<void> {
   try {
@@ -198,7 +238,12 @@ function content(widget: RssWidget, entry: Cached): HTMLElement[] {
               href: item.link,
               target: '_blank',
               rel: 'noopener noreferrer',
-              onclick: () => setRead(widget.id, [item.key], true),
+              onclick: (event: MouseEvent) => {
+                if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return; // open in a new tab as usual
+                event.preventDefault();
+                setRead(widget.id, [item.key], true);
+                openPreview(item);
+              },
               onauxclick: () => setRead(widget.id, [item.key], true), // middle click
             }, item.title)
           : h('span', { class: 'article-title' }, item.title),
@@ -277,6 +322,62 @@ function paint(id: string): void {
   if (entry && target && widget?.type === 'rss') target.replaceChildren(...content(widget, entry));
   updateChip(id);
   updateSavedChip(id);
+  paintNewsTicker();
+}
+
+// ---- news ticker --------------------------------------------------------------
+// A scrolling bar of unread headlines from the RSS widgets in the current view.
+let tickerSignature = '';
+
+/** Rebuilds the ticker only when the list of headlines changes, so the scroll does not jump. */
+export function paintNewsTicker(): void {
+  const bar = document.getElementById('ticker');
+  if (!bar || !ui.data) return;
+  const items: Item[] = [];
+  for (const widget of ui.data.widgets) {
+    if (widget.type !== 'rss') continue;
+    if (ui.category !== 'all' && widget.category_id !== ui.category) continue;
+    for (const item of cache.get(widget.id)?.data?.items ?? []) {
+      if (!item.read && item.link) items.push(item);
+      if (items.length >= 25) break;
+    }
+    if (items.length >= 25) break;
+  }
+  const signature = items.map((item) => item.key).join('|');
+  if (signature === tickerSignature && bar.childElementCount > 0) {
+    bar.hidden = false;
+    return;
+  }
+  tickerSignature = signature;
+  if (items.length === 0) {
+    bar.hidden = true;
+    bar.replaceChildren();
+    return;
+  }
+  const group = () =>
+    h(
+      'div',
+      { class: 'ticker-group' },
+      ...items.map((item) =>
+        h(
+          'a',
+          { class: 'ticker-item', href: item.link, target: '_blank', rel: 'noopener noreferrer', title: item.title },
+          h('span', { class: 'ticker-source' }, item.source),
+          item.title,
+        ),
+      ),
+    );
+  const copy = group();
+  copy.setAttribute('aria-hidden', 'true');
+  // Links in the copy must stay out of the tab order.
+  copy.querySelectorAll('a').forEach((link) => link.setAttribute('tabindex', '-1'));
+  const track = h('div', { class: 'ticker-track' }, group(), copy);
+  track.style.setProperty('--ticker-duration', `${Math.max(24, items.length * 7)}s`);
+  bar.replaceChildren(
+    h('span', { class: 'ticker-label' }, 'Latest'),
+    h('div', { class: 'ticker-viewport' }, track),
+  );
+  bar.hidden = false;
 }
 
 export async function loadFeeds(widget: RssWidget, force = false): Promise<void> {
@@ -352,16 +453,35 @@ function ruleForm(widget: RssWidget, index: number | null): void {
 
 function sources(widget: RssWidget, addFeed: (widgetId: string) => void): HTMLElement {
   const { feeds, rules } = widget.settings;
-  const confirmRemove = (title: string, apply: () => Promise<void>) =>
-    openForm({ title, submitLabel: 'Remove', onSubmit: apply });
   const removeFeed = (feed: Feed, index: number) =>
-    confirmRemove(`Remove “${feed.name}”?`, () =>
-      change('PATCH', `/api/widgets/${widget.id}`, { settings: { feeds: feeds.filter((_, i) => i !== index) } }, ui.data.revision),
-    );
+    openForm({
+      title: `Remove “${feed.name}”?`,
+      submitLabel: 'Remove',
+      onSubmit: async () => {
+        await undoable(
+          `Removed feed “${feed.name}”`,
+          () => api('PATCH', `/api/widgets/${widget.id}`, { settings: { feeds: feeds.filter((_, i) => i !== index) } }, ui.data.revision),
+          () => api('PATCH', `/api/widgets/${widget.id}`, { settings: { feeds } }, ui.data.revision),
+        );
+      },
+    });
   const removeRule = (rule: Rule, index: number) =>
-    confirmRemove(`Remove rule “${rule.match}”?`, () =>
-      change('PATCH', `/api/widgets/${widget.id}`, { settings: { rules: rules.filter((_, i) => i !== index) } }, ui.data.revision),
-    );
+    openForm({
+      title: `Remove rule “${rule.match}”?`,
+      submitLabel: 'Remove',
+      onSubmit: async () => {
+        await undoable(
+          `Removed rule “${rule.label || rule.match}”`,
+          () => api('PATCH', `/api/widgets/${widget.id}`, { settings: { rules: rules.filter((_, i) => i !== index) } }, ui.data.revision),
+          () => api('PATCH', `/api/widgets/${widget.id}`, { settings: { rules } }, ui.data.revision),
+        );
+      },
+    });
+  const moveRule = (index: number, by: number) => {
+    const next = [...rules];
+    next.splice(index + by, 0, ...next.splice(index, 1));
+    return change('PATCH', `/api/widgets/${widget.id}`, { settings: { rules: next } }, ui.data.revision);
+  };
 
   return h(
     'div',
@@ -388,7 +508,14 @@ function sources(widget: RssWidget, addFeed: (widgetId: string) => void): HTMLEl
           'li',
           { class: 'row' },
           h('span', { class: 'truncate text-sm', title: rule.regex ? 'Regular expression' : 'Text' }, `${rule.action === 'hide' ? 'Hide' : 'Highlight'}: ${rule.match}`),
-          h('span', { class: 'row-tools' }, button('Edit', () => ruleForm(widget, index)), button('Del', () => removeRule(rule, index))),
+          h(
+            'span',
+            { class: 'row-tools' },
+            index > 0 && button('↑', () => void moveRule(index, -1), { 'aria-label': `Move rule ${rule.match} up` }),
+            index < rules.length - 1 && button('↓', () => void moveRule(index, 1), { 'aria-label': `Move rule ${rule.match} down` }),
+            button('Edit', () => ruleForm(widget, index)),
+            button('Del', () => removeRule(rule, index)),
+          ),
         ),
       ),
     ),
@@ -412,6 +539,6 @@ export function rssBody(widget: RssWidget, addFeed: (widgetId: string) => void):
     ui.editing && sources(widget, addFeed),
     widget.settings.feeds.length
       ? h('div', { class: 'rss-content' }, ...content(widget, entry))
-      : h('p', { class: 'muted text-sm' }, 'No feeds yet. Use “Add RSS feed”.'),
+      : emptyState('No feeds yet.', 'Add feed', () => addFeed(widget.id)),
   );
 }

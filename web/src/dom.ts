@@ -23,13 +23,33 @@ export function button(label: string, onClick: (event: MouseEvent) => void, prop
   return h('button', { type: 'button', class: `btn ${extra ?? ''}`, onclick: onClick, ...rest }, label);
 }
 
+export interface ToastAction {
+  label: string;
+  run: () => void;
+}
+
 let toastTimer: ReturnType<typeof setTimeout>;
-export function toast(message: string): void {
+export function toast(message: string, action?: ToastAction): void {
   const node = document.getElementById('toast')!;
-  node.textContent = message;
+  node.replaceChildren(
+    h('span', {}, message),
+    ...(action
+      ? [button(action.label, () => { clearTimeout(toastTimer); node.hidden = true; action.run(); }, { class: 'toast-action' })]
+      : []),
+  );
   node.hidden = false;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => (node.hidden = true), 6000);
+  toastTimer = setTimeout(() => (node.hidden = true), action ? 9000 : 6000);
+}
+
+/** A short message with a first-step button, for empty lists. */
+export function emptyState(message: string, actionLabel?: string, action?: () => void): HTMLElement {
+  return h(
+    'div',
+    { class: 'empty-state' },
+    h('p', { class: 'muted text-sm' }, message),
+    actionLabel && action && button(actionLabel, action),
+  );
 }
 
 const relative = new Intl.RelativeTimeFormat('en', { numeric: 'auto' });

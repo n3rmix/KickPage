@@ -1,8 +1,8 @@
 import type { Check, Widget } from '../../../server/schema.ts';
 import { api } from '../api.ts';
-import { change, setState, ui } from '../context.ts';
+import { rerender, setState, ui, undoable } from '../context.ts';
 import { openForm } from '../dialogs.ts';
-import { button, h, relativeTime, toast } from '../dom.ts';
+import { button, emptyState, h, relativeTime, toast } from '../dom.ts';
 
 type StatusWidget = Extract<Widget, { type: 'status' }>;
 
@@ -32,46 +32,209 @@ interface Cached {
 
 const cache = new Map<string, Cached>();
 
-function rows(entry: Cached | undefined): HTMLElement[] {
+// ---- check details tooltip ---------------------------------------------------
+// A fixed panel outside the card, so the card's overflow never cuts it off.
+let tip: HTMLElement | null = null;
+
+function tipElement(): HTMLElement {
+  if (!tip) {
+    tip = h('div', { class: 'status-tip', role: 'tooltip', hidden: true });
+    document.body.append(tip);
+  }
+  return tip;
+}
+
+function showTip(tile: HTMLElement): void {
+  const element = tipElement();
+  element.replaceChildren(
+    h('strong', {}, tile.dataset.target ?? ''),
+    h('span', { class: 'status-tip-line' }, tile.dataset.detail ?? ''),
+    h('span', { class: 'status-tip-line' }, `Since ${tile.dataset.since ?? ''}`),
+  );
+  element.hidden = false;
+  const rect = tile.getBoundingClientRect();
+  const box = element.getBoundingClientRect();
+  const margin = 8;
+  const left = Math.max(margin, Math.min(rect.left, window.innerWidth - box.width - margin));
+  let top = rect.bottom + 6;
+  if (top + box.height > window.innerHeight - margin) top = Math.max(margin, rect.top - 6 - box.height);
+  element.style.left = `${left}px`;
+  element.style.top = `${top}px`;
+}
+
+function hideTip(): void {
+  if (tip) tip.hidden = true;
+}
+
+const tileAt = (target: EventTarget | null) => (target instanceof Element ? target.closest<HTMLElement>('.status-tile') : null);
+const inside = (tile: HTMLElement, target: EventTarget | null) => target instanceof Node && tile.contains(target);
+
+document.addEventListener('pointerover', (event) => {
+  const tile = tileAt(event.target);
+  if (tile && !inside(tile, event.relatedTarget)) showTip(tile);
+});
+document.addEventListener('pointerout', (event) => {
+  const tile = tileAt(event.target);
+  if (tile && !inside(tile, event.relatedTarget) && document.activeElement !== tile) hideTip();
+});
+document.addEventListener('focusin', (event) => {
+  const tile = tileAt(event.target);
+  if (tile) showTip(tile);
+});
+document.addEventListener('focusout', (event) => {
+  const tile = tileAt(event.target);
+  if (tile && !tile.matches(':hover')) hideTip();
+});
+window.addEventListener('scroll', hideTip, true);
+window.addEventListener('resize', hideTip);
+document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape') hideTip();
+});
+
+/** HTTP checks open their address in a new tab. TCP checks copy host:port. */
+function activateCheck(check: Row): void {
+  if (check.type === 'http') {
+    window.open(check.target, '_blank', 'noopener,noreferrer');
+    return;
+  }
+  void navigator.clipboard
+    .writeText(check.target)
+    .then(() => toast(`Copied ${check.target}`))
+    .catch(() => toast(`Could not copy ${check.target}`));
+}
+
+function rows(entry: Cached | undefined, widget?: StatusWidget): HTMLElement[] {
   if (!entry?.report) return [h('p', { class: 'muted text-sm' }, entry?.failure ?? 'Checking…')];
-  if (!entry.report.checks.length) return [h('p', { class: 'muted text-sm' }, 'No checks yet. Turn on Edit mode to add one.')];
-  return [
-    h(
-      'ul',
-      { class: 'rows' },
-      ...entry.report.checks.map((check) => {
-        const history = check.history ?? [];
-        const pct = check.uptime_percent;
-        return h(
-          'li',
-          { class: `status-row ${check.ok ? 'up' : 'down'}`, title: `${check.target}\n${check.detail}` },
-          h('span', { class: 'status-state' }, check.ok ? '● UP' : '✕ DOWN'),
+  if (!entry.report.checks.length) {
+    return [emptyState('No checks yet.', widget ? 'Add check' : undefined, widget ? () => checkForm(widget, null) : undefined)];
+  }
+  // Down checks come first. The sort is stable, so the other checks keep their order.
+  const checks = [...entry.report.checks].sort((a, b) => Number(a.ok) - Number(b.ok));
+  const down = checks.filter((check) => !check.ok).length;
+  const up = checks.length - down;
+  const upPct = Math.round((up / checks.length) * 100);
+  const checkedAt = entry.report.checked_at;
+  const summaryLine =
+    down === 0
+      ? `All ${checks.length} ${checks.length === 1 ? 'check is' : 'checks are'} up`
+      : `${down} of ${checks.length} ${down === 1 ? 'checks is' : 'checks are'} down`;
+  const fill = h('span', { class: 'status-summary-bar-fill' });
+  fill.style.width = `${upPct}%`;
+  const tiles = checks.map((check) => {
+    const history = check.history ?? [];
+    const pct = check.uptime_percent;
+    const action = check.type === 'http' ? `Open ${check.target} in a new tab` : `Copy ${check.target}`;
+    return h(
+      'li',
+      {
+        class: `status-tile ${check.ok ? 'up' : 'down'}`,
+        role: 'button',
+        tabindex: '0',
+        'aria-label': `${check.name}: ${check.ok ? 'up' : 'down'}. ${check.detail}. ${action}`,
+        'data-target': check.target,
+        'data-detail': check.detail,
+        'data-since': relativeTime(check.since),
+        onclick: () => activateCheck(check),
+        onkeydown: (event: KeyboardEvent) => {
+          if (event.key !== 'Enter' && event.key !== ' ') return;
+          event.preventDefault();
+          activateCheck(check);
+        },
+      },
+      h(
+        'span',
+        { class: 'status-tile-head' },
+        h('span', { class: 'status-ring', 'aria-hidden': 'true' }, check.ok ? 'UP' : 'DOWN'),
+        h(
+          'span',
+          { class: 'status-tile-names' },
+          h('span', { class: 'status-tile-name' }, check.name),
+          h('span', { class: 'status-tile-target' }, check.target),
+        ),
+        check.ms !== null && h('span', { class: 'status-tile-ms' }, `${check.ms} ms`),
+      ),
+      h(
+        'span',
+        { class: 'status-tile-stats' },
+        h(
+          'span',
+          { class: 'status-tile-uptime' },
+          h('b', {}, pct === null ? '—' : `${pct}%`),
+          h('span', { class: 'status-tile-uptime-label' }, ' up'),
+        ),
+        history.length > 0 &&
           h(
             'span',
-            { class: 'min-w-0' },
-            h('span', { class: 'block truncate' }, check.name),
-            h('span', { class: 'status-detail block truncate text-xs' }, `${check.detail} · since ${relativeTime(check.since)}`),
-            history.length > 0 &&
-              h(
-                'span',
-                { class: 'status-history-wrap' },
-                h(
-                  'span',
-                  { class: 'status-history', role: 'img', 'aria-label': `Uptime ${pct ?? 0}% of the last ${history.length} checks` },
-                  ...history.map((ok) => h('span', { class: ok ? 'up' : 'down' })),
-                ),
-                h('span', { class: 'muted text-xs' }, `${pct ?? 0}% up`),
-              ),
+            { class: 'status-history', role: 'img', 'aria-label': `Uptime ${pct ?? 0}% of the last ${history.length} checks` },
+            ...history.map((ok) => h('span', { class: ok ? 'up' : 'down' })),
           ),
-          h('span', { class: 'muted text-xs' }, check.ms === null ? '' : `${check.ms} ms`),
-        );
-      }),
+      ),
+    );
+  });
+  return [
+    h(
+      'div',
+      { class: `status-summary ${down === 0 ? 'up' : 'down'}` },
+      h('span', { class: 'status-summary-text' }, h('span', { class: 'status-summary-dot', 'aria-hidden': 'true' }), summaryLine),
+      h(
+        'span',
+        { class: 'status-summary-meta muted text-xs' },
+        'Checked ',
+        h('time', { datetime: checkedAt, 'data-time': checkedAt }, relativeTime(checkedAt)),
+      ),
+      h('span', { class: 'status-summary-bar', role: 'img', 'aria-label': `${upPct}% of checks are up` }, fill),
     ),
+    h('ul', { class: 'status-board' }, ...tiles),
   ];
 }
 
 function paint(id: string): void {
-  document.querySelector(`[data-id="${id}"] .status-content`)?.replaceChildren(...rows(cache.get(id)));
+  hideTip();
+  const widget = ui.data?.widgets.find((w) => w.id === id);
+  document
+    .querySelector(`[data-id="${id}"] .status-content`)
+    ?.replaceChildren(...rows(cache.get(id), widget?.type === 'status' ? widget : undefined));
+  paintStatusStrip();
+}
+
+/** Updates the thin status strip in the header: one pill per check. */
+export function paintStatusStrip(): void {
+  const strip = document.getElementById('status-strip');
+  if (!strip) return;
+  const pills: HTMLElement[] = [];
+  for (const widget of ui.data?.widgets ?? []) {
+    if (widget.type !== 'status') continue;
+    for (const check of cache.get(widget.id)?.report?.checks ?? []) {
+      pills.push(
+        h(
+          'button',
+          {
+            type: 'button',
+            class: `status-pill ${check.ok ? 'up' : 'down'}`,
+            title: `${widget.title} · ${check.name}: ${check.detail}`,
+            onclick: () => {
+              if (ui.category !== 'all' && ui.category !== widget.category_id) {
+                ui.category = widget.category_id;
+                history.replaceState(null, '', `#${widget.category_id}`);
+              }
+              rerender();
+              requestAnimationFrame(() =>
+                document.querySelector<HTMLElement>(`[data-id="${widget.id}"]`)?.scrollIntoView({
+                  block: 'center',
+                  behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
+                }),
+              );
+            },
+          },
+          h('span', { class: 'status-dot', 'aria-hidden': 'true' }),
+          check.name,
+          h('span', { class: 'status-pill-state' }, check.ok ? 'UP' : 'DOWN'),
+        ),
+      );
+    }
+  }
+  strip.hidden = pills.length === 0;
+  strip.replaceChildren(...pills);
 }
 
 export async function loadStatus(widget: StatusWidget, force = false): Promise<void> {
@@ -154,7 +317,13 @@ function editor(widget: StatusWidget): HTMLElement {
               openForm({
                 title: `Remove “${check.name}”?`,
                 submitLabel: 'Remove',
-                onSubmit: () => change('PATCH', `/api/widgets/${widget.id}`, { settings: { checks: checks.filter((_, i) => i !== index) } }, ui.data.revision),
+                onSubmit: async () => {
+                  await undoable(
+                    `Removed check “${check.name}”`,
+                    () => api('PATCH', `/api/widgets/${widget.id}`, { settings: { checks: checks.filter((_, i) => i !== index) } }, ui.data.revision),
+                    () => api('PATCH', `/api/widgets/${widget.id}`, { settings: { checks } }, ui.data.revision),
+                  );
+                },
               }),
             ),
           ),
@@ -167,5 +336,5 @@ function editor(widget: StatusWidget): HTMLElement {
 
 export function statusBody(widget: StatusWidget): HTMLElement {
   void loadStatus(widget);
-  return h('div', {}, ui.editing && editor(widget), h('div', { class: 'status-content' }, ...rows(cache.get(widget.id))));
+  return h('div', {}, ui.editing && editor(widget), h('div', { class: 'status-content' }, ...rows(cache.get(widget.id), widget)));
 }

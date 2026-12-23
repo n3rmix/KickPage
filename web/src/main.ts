@@ -6,15 +6,16 @@ import { openMenu } from './dialogs.ts';
 import { openNotesSearch } from './notes-search.ts';
 import { showLogin } from './login.ts';
 import { change, onRender, reload, rerender, setState, ui } from './context.ts';
-import { button, h, relativeTime, toast } from './dom.ts';
+import { button, emptyState, h, relativeTime, toast } from './dom.ts';
+import { openShortcutsHelp } from './shortcuts.ts';
 import { THEME_NAMES } from './labels.ts';
 import * as manage from './manage.ts';
 import './styles.css';
 import { bookmarksBody, checkBookmarks } from './widgets/bookmarks.ts';
-import { clearNotes, flushNotes, notesBody } from './widgets/notes.ts';
-import { clearFeedCache, loadFeeds, markAllRead, rssBody, showNewest } from './widgets/rss.ts';
+import { clearNotes, flushNotes, noteColorClass, notesBody } from './widgets/notes.ts';
+import { clearFeedCache, loadFeeds, markAllRead, paintNewsTicker, rssBody, showNewest } from './widgets/rss.ts';
 import { searchBody } from './widgets/search.ts';
-import { loadStatus, statusBody } from './widgets/status.ts';
+import { loadStatus, paintStatusStrip, statusBody } from './widgets/status.ts';
 import { watchlistRulesDialog } from './watchlist.ts';
 
 const $ = (id: string) => document.getElementById(id)!;
@@ -22,8 +23,16 @@ const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 let sortable: Sortable | null = null;
 
 // ---- theme ------------------------------------------------------------------
+let themeFadeTimer: ReturnType<typeof setTimeout> | undefined;
 function applyTheme(settings: Settings): void {
-  const root = document.documentElement.dataset;
+  const element = document.documentElement;
+  // Fade colors for a moment when the theme changes (not on the first load).
+  if (element.dataset.theme && element.dataset.theme !== settings.theme && !reducedMotion.matches) {
+    element.classList.add('theme-fade');
+    clearTimeout(themeFadeTimer);
+    themeFadeTimer = setTimeout(() => element.classList.remove('theme-fade'), 450);
+  }
+  const root = element.dataset;
   root.theme = settings.theme;
   root.accent = settings.terminal_accent;
   root.scanlines = String(settings.scanlines);
@@ -44,6 +53,35 @@ const toggleRetro = () =>
       ? ((localStorage.getItem('kickpage-theme') as Settings['theme'] | null) ?? 'dark')
       : 'retro-terminal',
   );
+
+// ---- compact mode -------------------------------------------------------------
+// Remembered in this browser, like the folded widgets.
+const COMPACT_KEY = 'kickpage-compact';
+let compact = (() => {
+  try {
+    return localStorage.getItem(COMPACT_KEY) === '1';
+  } catch {
+    return false;
+  }
+})();
+
+function applyCompact(): void {
+  document.documentElement.classList.toggle('compact', compact);
+}
+
+function toggleCompact(): void {
+  compact = !compact;
+  try {
+    localStorage.setItem(COMPACT_KEY, compact ? '1' : '0');
+  } catch {
+    // Storage can be full or blocked; the mode still works for this page view.
+  }
+  applyCompact();
+  document.querySelectorAll<HTMLButtonElement>('[data-compact-toggle]').forEach((control) => {
+    control.setAttribute('aria-pressed', String(compact));
+    control.title = compact ? 'Compact mode is on' : 'Compact mode is off';
+  });
+}
 
 // ---- collapsed widgets --------------------------------------------------------
 // Folded widgets are remembered in this browser, like the minimized notes.
@@ -154,12 +192,19 @@ function dataMenu(): void {
 function header(): void {
   const { settings, categories } = ui.data;
   const retro = settings.theme === 'retro-terminal';
-  const tab = (id: string, label: string) =>
-    button(label, () => selectCategory(id), {
-      class: 'tab',
-      'aria-current': ui.category === id ? 'page' : false,
-      'data-drop-category': id === 'all' ? false : id,
-    });
+  const tab = (id: string, label: string, color?: string) =>
+    h(
+      'button',
+      {
+        type: 'button',
+        class: 'btn tab',
+        'aria-current': ui.category === id ? 'page' : false,
+        'data-drop-category': id === 'all' ? false : id,
+        onclick: () => selectCategory(id),
+      },
+      color && h('span', { class: `tab-dot color-${color}`, 'aria-hidden': 'true' }),
+      label,
+    );
   const select = h(
     'select',
     {
@@ -171,6 +216,19 @@ function header(): void {
   );
   select.value = settings.theme;
 
+  const filter = h('input', {
+    class: 'input filter-input',
+    type: 'search',
+    placeholder: 'Filter widgets…',
+    'aria-label': 'Filter widgets and bookmarks',
+    autocomplete: 'off',
+    value: ui.filter,
+    oninput: (event: Event) => {
+      ui.filter = (event.target as HTMLInputElement).value;
+      applyFilter();
+    },
+  });
+
   $('header').replaceChildren(
     h(
       'div',
@@ -180,19 +238,26 @@ function header(): void {
         'nav',
         { class: 'flex flex-1 flex-wrap gap-1', 'aria-label': 'Categories' },
         tab('all', 'All'),
-        ...categories.map((c) => tab(c.id, `${retro ? '' : c.icon} ${c.name}`.trim())),
+        ...categories.map((c) => tab(c.id, `${retro ? '' : c.icon} ${c.name}`.trim(), c.color)),
       ),
       h(
         'div',
         { class: 'flex flex-wrap items-center gap-2' },
+        filter,
         button('Search notes', openNotesSearch, { title: 'Search all notes' }),
         button(allCollapsed() ? 'Expand all' : 'Collapse all', toggleAllCollapsed, {
           id: 'collapse-all',
           title: 'Fold or open all widgets on this page',
         }),
+        button('Compact', toggleCompact, {
+          'aria-pressed': String(compact),
+          'data-compact-toggle': true,
+          title: compact ? 'Compact mode is on' : 'Compact mode is off',
+        }),
         button('Add RSS feed', () => manage.addFeedDialog()),
         button('Data', dataMenu, { title: 'Import, export, backup' }),
         button('Reload config', () => void reloadConfig(), { title: 'Re-read the YAML files' }),
+        button('?', openShortcutsHelp, { 'aria-label': 'Keyboard shortcuts', title: 'Keyboard shortcuts (?)' }),
         select,
         button('>_', toggleRetro, { 'aria-pressed': String(retro), 'aria-label': 'Toggle retro terminal theme', title: 'Retro terminal (t)' }),
         button(ui.editing ? 'Done' : 'Edit', toggleEdit, {
@@ -202,7 +267,9 @@ function header(): void {
         }),
       ),
     ),
+    h('div', { id: 'status-strip', class: 'status-strip', 'aria-label': 'Status checks', hidden: true }),
   );
+  paintStatusStrip();
 }
 
 function toolbar(): void {
@@ -270,6 +337,45 @@ function body(widget: Widget): HTMLElement {
   }
 }
 
+/** Hides cards and bookmark rows that do not contain the filter text. */
+function applyFilter(): void {
+  const board = $('grid');
+  if (!board || !ui.data) return;
+  const query = ui.filter.trim().toLowerCase();
+  let cards = 0;
+  let shown = 0;
+  for (const node of board.querySelectorAll<HTMLElement>(':scope > .widget')) {
+    cards++;
+    const widget = ui.data.widgets.find((w) => w.id === node.dataset.id);
+    if (!widget) continue;
+    const titleHit = !query || widget.title.toLowerCase().includes(query);
+    let hit = titleHit;
+    if (widget.type === 'bookmarks') {
+      let linkHit = false;
+      node.querySelectorAll<HTMLElement>('.rows > .row').forEach((row) => {
+        const bookmark = row.querySelector<HTMLElement>('.bookmark');
+        const haystack = `${bookmark?.textContent ?? ''} ${bookmark?.getAttribute('title') ?? ''}`.toLowerCase();
+        const match = !query || titleHit || haystack.includes(query);
+        row.hidden = !match;
+        if (match && !titleHit) linkHit = true;
+      });
+      hit = titleHit || linkHit;
+    }
+    node.hidden = !hit;
+    if (hit) shown++;
+  }
+  let notice = board.querySelector<HTMLElement>('.filter-empty');
+  if (query && cards > 0 && shown === 0) {
+    if (!notice) {
+      notice = h('p', { class: 'muted empty filter-empty' });
+      board.append(notice);
+    }
+    notice.textContent = `No widgets or bookmarks match “${ui.filter.trim()}”.`;
+  } else {
+    notice?.remove();
+  }
+}
+
 function card(widget: Widget): HTMLElement {
   const category = ui.data.categories.find((c) => c.id === widget.category_id)!;
   const tools: HTMLElement[] = [];
@@ -308,7 +414,7 @@ function card(widget: Widget): HTMLElement {
   );
   return h(
     'section',
-    { class: `widget span-${widget.span}${folded ? ' collapsed' : ''}`, 'data-id': widget.id, 'aria-label': widget.title },
+    { class: `widget span-${widget.span}${folded ? ' collapsed' : ''}${widget.type === 'notes' ? noteColorClass(widget.id) : ''}`, 'data-id': widget.id, 'aria-label': widget.title },
     h(
       'header',
       { class: 'widget-header' },
@@ -344,9 +450,10 @@ function grid(): void {
   board.classList.toggle('editing', ui.editing);
   board.replaceChildren(...widgets.map(card));
   if (!widgets.length) {
-    board.replaceChildren(h('p', { class: 'muted empty' }, 'Nothing here yet. Turn on Edit mode to add a widget.'));
+    board.replaceChildren(h('div', { class: 'empty' }, emptyState('Nothing here yet.', 'Add widget', manage.addWidgetDialog)));
     return;
   }
+  applyFilter();
 
   // Dragging works in normal view too. Widgets shift while you drag, and the order is saved on drop.
   const before = widgets.map((w) => w.id).join();
@@ -379,7 +486,7 @@ function grid(): void {
 
 // ---- render -----------------------------------------------------------------
 let deferred = false;
-const typing = () => document.activeElement?.matches('#grid input, #grid textarea') ?? false;
+const typing = () => document.activeElement?.matches('#grid input, #grid textarea, .filter-input') ?? false;
 
 function render(): void {
   applyTheme(ui.data.settings);
@@ -395,6 +502,7 @@ function render(): void {
   }
   deferred = false;
   header();
+  paintNewsTicker();
   toolbar();
   grid();
 }
@@ -420,6 +528,12 @@ document.addEventListener('keydown', (event) => {
   if (event.key === '/') {
     event.preventDefault();
     document.querySelector<HTMLInputElement>('.search-input')?.focus();
+  } else if (event.key === 'f') {
+    event.preventDefault();
+    document.querySelector<HTMLInputElement>('.filter-input')?.focus();
+  } else if (event.key === '?') {
+    event.preventDefault();
+    openShortcutsHelp();
   } else if (event.key === 'e') toggleEdit();
   else if (event.key === 't') toggleRetro();
   else if (/^[0-9]$/.test(event.key) && ids[Number(event.key)]) selectCategory(ids[Number(event.key)]);
@@ -439,6 +553,7 @@ setInterval(() => {
   for (const widget of visibleWidgets()) if (widget.type === 'rss') void loadFeeds(widget);
 }, 60_000);
 
+applyCompact();
 onRender(render);
 setUnauthorizedHandler(showLogin);
 try {

@@ -7,6 +7,8 @@ export const ui = {
   data: null as unknown as AppState,
   category: 'all',
   editing: false,
+  /** Text in the quick filter for widgets and bookmarks. */
+  filter: '',
   /** True when the server asks for a password. */
   authRequired: false,
 };
@@ -32,5 +34,25 @@ export async function change(method: string, path: string, body?: unknown, revis
   } catch (error) {
     toast((error as Error).message);
     if (error instanceof ApiError && error.status !== 0) await reload().catch(() => {});
+  }
+}
+
+/** Runs a change and shows a toast with an Undo button that runs the reverse change. */
+export async function undoable(message: string, run: () => Promise<AppState>, undo: () => Promise<AppState>): Promise<void> {
+  try {
+    setState(await run());
+    toast(message, {
+      label: 'Undo',
+      run: () => {
+        void undo()
+          .then((next) => {
+            setState(next);
+            toast('Restored');
+          })
+          .catch((error: Error) => toast(`Could not undo: ${error.message}`));
+      },
+    });
+  } catch (error) {
+    toast((error as Error).message);
   }
 }
