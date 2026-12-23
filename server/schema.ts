@@ -7,7 +7,7 @@ export const ALL_CATEGORY = 'all';
 export const THEMES = ['dark', 'light', 'system', 'ember', 'retro-terminal'] as const;
 export const ACCENTS = ['green', 'amber', 'cyan'] as const;
 export const CATEGORY_COLORS = ['orange', 'amber', 'green', 'blue', 'purple', 'pink', 'red', 'gray'] as const;
-export const WIDGET_TYPES = ['bookmarks', 'rss', 'search', 'notes', 'status'] as const;
+export const WIDGET_TYPES = ['bookmarks', 'rss', 'search', 'notes', 'status', 'openrouter'] as const;
 
 const SAFE_LINK_PROTOCOLS = new Set(['http:', 'https:', 'mailto:', 'ftp:', 'ssh:']);
 
@@ -151,12 +151,17 @@ const statusSettings = z.strictObject({
   checks: z.array(checkSchema).max(100).default([]),
 });
 
+const openrouterSettings = z.strictObject({
+  interval_minutes: z.number().int().min(1).max(1440).default(15),
+});
+
 export const widgetSchema = z.discriminatedUnion('type', [
   z.strictObject({ ...widgetBase, type: z.literal('bookmarks'), settings: bookmarksSettings.prefault({}) }),
   z.strictObject({ ...widgetBase, type: z.literal('rss'), settings: rssSettings.prefault({}) }),
   z.strictObject({ ...widgetBase, type: z.literal('search'), settings: searchSettings.prefault({}) }),
   z.strictObject({ ...widgetBase, type: z.literal('notes'), settings: notesSettings.prefault({}) }),
   z.strictObject({ ...widgetBase, type: z.literal('status'), settings: statusSettings.prefault({}) }),
+  z.strictObject({ ...widgetBase, type: z.literal('openrouter'), settings: openrouterSettings.prefault({}) }),
 ]);
 
 export const categoriesFileSchema = z.strictObject({ categories: z.array(categorySchema).min(1).max(50) });

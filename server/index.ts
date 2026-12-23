@@ -25,6 +25,7 @@ try {
     configDir,
     staticDir: resolve(root, 'dist/web'),
     allowPrivate: process.env.ALLOW_PRIVATE_RSS_URLS === 'true',
+    openRouterKey: process.env.OPENROUTER_API_KEY || undefined,
     allowedHosts: process.env.ALLOWED_HOSTS?.split(',')
       .map((h) => h.trim().toLowerCase())
       .filter(Boolean),

@@ -136,6 +136,7 @@ Checks: `npm test` and `npm run typecheck`.
 | `KICKPAGE_SESSION_DAYS` | `30` | How long a sign-in lasts |
 | `TRUST_PROXY` | `false` | `true` behind a reverse proxy that sets `X-Forwarded-For`/`-Proto` (login rate limit, `Secure` cookie) |
 | `STATUS_ALLOW_CIDRS` | unset | Private networks the [status widget](#status-checks) may check, e.g. `192.168.0.0/16,10.0.0.5` |
+| `OPENROUTER_API_KEY` | unset | OpenRouter API key for the [OpenRouter credits widget](#openrouter-credits) |
 
 `start.sh` also reads a `.env` file next to it (copy `.env.example`); variables already in the environment
 win. With Docker Compose, a `.env` file next to `docker-compose.yml` fills in the `${...}` values there.
@@ -221,7 +222,7 @@ categories:
 ```yaml
 widgets:
   - id: news-security
-    type: rss              # bookmarks | rss | search | notes | status
+    type: rss              # bookmarks | rss | search | notes | status | openrouter
     title: Security news
     category_id: security
     order: 4               # position in the grid
@@ -240,6 +241,7 @@ widgets:
 | `rss` | `feeds: [{ name, feed_url, max_items?, refresh_interval_override? }]`, `rules?: [{ match, regex?, action?, label? }]`, `hide_read?` |
 | `search` | `url_template` (contains `%s`), `placeholder?`, `routes?: [{ name, prefix \| pattern, transform?, url_template }]` |
 | `status` | `interval_seconds?` (10 to 3600, default 60), `checks: [{ name, type: http, url, expect_status? } \| { name, type: tcp, host, port }]` |
+| `openrouter` | `interval_minutes?` (1 to 1440, default 15); the API key is `OPENROUTER_API_KEY` in `.env` |
 | `notes` | none; text is in `notes/<widget_id>.md` |
 
 `data/cache/` holds fetched feeds. It is safe to delete. While running, the server removes cache files of
@@ -293,6 +295,28 @@ is kept in memory only, so it starts empty when the server starts.
 
 By default only public addresses can be checked. To watch machines on your LAN, list their networks on the
 server: `STATUS_ALLOW_CIDRS=192.168.1.0/24,10.0.0.5`.
+
+### OpenRouter credits
+
+An `openrouter` widget tracks how many OpenRouter credits your API key uses. The key comes from
+`OPENROUTER_API_KEY` in `.env` on the server, not from the widget settings:
+
+```sh
+OPENROUTER_API_KEY=sk-or-v1-...
+```
+
+Restart KickPage after you change the value (`./stop.sh && ./start.sh`, or `docker compose up -d`). The key
+stays on the server: it is not in `widgets.yaml`, not in [backups](#backup-and-restore), and never goes to the
+browser. With Docker Compose, the `.env` file next to `docker-compose.yml` fills in the variable.
+
+The widget asks OpenRouter from the server and shows:
+
+- account credits used and left, from `/api/v1/credits`. Only a management key, or a key made by an account
+  admin, can read this.
+- usage of the key today, this week, this month and all time, from `/api/v1/key`. Any key can read this.
+  When the key has a spend limit, the widget also shows how much of it is left.
+
+**Refresh** asks OpenRouter again; answers are cached for `interval_minutes` and shared by everyone viewing.
 
 ## Using it
 
@@ -371,8 +395,8 @@ With Docker, `CONFIG_DIR` is set explicitly, so nothing is copied for you: see [
 ## Backup and restore
 
 - **Data → Export all data** downloads one zip with settings, categories, widgets (feeds and bookmarks),
-  notes and read markers. It does not contain the password or session secret (those are in `.env`), nor the
-  feed cache.
+  notes and read markers. It does not contain the password, session secret or `OPENROUTER_API_KEY` (those are
+  in `.env`), nor the feed cache.
 - **Data → Import all data…** takes such a zip and **replaces** everything with it. The zip is checked
   completely first (an invalid file changes nothing), and what is there now is saved as
   `data/backups/before-restore-<date>.zip` (the newest 5 are kept). Importing that file undoes the import.

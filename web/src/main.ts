@@ -13,6 +13,7 @@ import * as manage from './manage.ts';
 import './styles.css';
 import { bookmarksBody, checkBookmarks } from './widgets/bookmarks.ts';
 import { clearNotes, flushNotes, noteColorClass, notesBody } from './widgets/notes.ts';
+import { clearCredits, loadCredits, openrouterBody } from './widgets/openrouter.ts';
 import { clearFeedCache, loadFeeds, markAllRead, paintNewsTicker, rssBody, showNewest } from './widgets/rss.ts';
 import { searchBody } from './widgets/search.ts';
 import { loadStatus, paintStatusStrip, statusBody } from './widgets/status.ts';
@@ -166,6 +167,7 @@ async function reloadConfig(): Promise<void> {
   try {
     clearFeedCache();
     clearNotes();
+    clearCredits();
     setState(await api('POST', '/api/reload'));
     toast(ui.data.config_error ? 'The config files have errors' : 'Configuration reloaded');
   } catch (error) {
@@ -334,6 +336,8 @@ function body(widget: Widget): HTMLElement {
       return notesBody(widget);
     case 'status':
       return statusBody(widget);
+    case 'openrouter':
+      return openrouterBody(widget);
   }
 }
 
@@ -392,6 +396,7 @@ function card(widget: Widget): HTMLElement {
   }
   if (widget.type === 'bookmarks') tools.push(button('Check links', () => void checkBookmarks(widget)));
   if (widget.type === 'status') tools.push(button('Check now', () => void loadStatus(widget, true)));
+  if (widget.type === 'openrouter') tools.push(button('Refresh', () => void loadCredits(widget, true)));
   if (ui.editing) {
     tools.push(
       button('↑', () => moveWidget(widget.id, -1), { 'aria-label': 'Move earlier', 'data-move': '-1' }),

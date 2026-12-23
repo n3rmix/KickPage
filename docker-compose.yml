@@ -14,6 +14,8 @@ services:
       # Login: put these in a ".env" file next to this one (not in this file). Empty means no login.
       KICKPAGE_PASSWORD_HASH: "${KICKPAGE_PASSWORD_HASH:-}"
       KICKPAGE_SESSION_SECRET: "${KICKPAGE_SESSION_SECRET:-}"
+      # OpenRouter credits widget: put OPENROUTER_API_KEY in the .env file next to this one.
+      OPENROUTER_API_KEY: "${OPENROUTER_API_KEY:-}"
       # STATUS_ALLOW_CIDRS: "192.168.1.0/24"
       # TRUST_PROXY: "true"
       # ALLOWED_HOSTS: "localhost:8080,kickpage.home.lan"

@@ -16,6 +16,7 @@ import { registerDataRoutes } from './data-routes.ts';
 import { FeedService } from './feeds.ts';
 import { checkLinks } from './link-check.ts';
 import { findNotes } from './note-search.ts';
+import { OpenRouterService } from './openrouter.ts';
 import { ReadState, SavedState } from './read-state.ts';
 import { StatusService, addressPolicy } from './status.ts';
 import { applyRules } from './watch.ts';
@@ -37,6 +38,10 @@ export interface AppOptions {
   statusAllow?: string[];
   /** Believe X-Forwarded-For/-Proto from a reverse proxy (login rate limit, Secure cookie). */
   trustProxy?: boolean;
+  /** OpenRouter API key for the openrouter widget (OPENROUTER_API_KEY). */
+  openRouterKey?: string;
+  /** Overrides the OpenRouter API root. Tests point this at a local server. */
+  openrouterBase?: string;
 }
 
 const MAX_IMPORT = 100;
@@ -91,6 +96,10 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   const readState = new ReadState(store.stateDir);
   const savedState = new SavedState(store.stateDir);
   const statusService = new StatusService(addressPolicy(options.statusAllow ?? []));
+  const openRouter = new OpenRouterService({
+    apiKey: options.openRouterKey,
+    ...(options.openrouterBase ? { baseUrl: options.openrouterBase, isAllowed: () => true } : {}),
+  });
   const app = Fastify({ bodyLimit: 6 * 1024 * 1024, trustProxy: options.trustProxy ?? false });
   const authed = (request: FastifyRequest) => !auth || auth.valid(readCookie(request.headers.cookie, SESSION_COOKIE));
 
@@ -390,6 +399,12 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     const widget = findWidget(store.data, request.params.id);
     if (widget.type !== 'status') throw new HttpError(400, 'Not a status widget');
     return statusService.get(widget.id, widget.settings, request.query.force === '1');
+  });
+
+  app.get<{ Params: { id: string }; Querystring: { force?: string } }>('/api/widgets/:id/credits', async (request) => {
+    const widget = findWidget(store.data, request.params.id);
+    if (widget.type !== 'openrouter') throw new HttpError(400, 'Not an OpenRouter widget');
+    return openRouter.get(widget.id, widget.settings, request.query.force === '1');
   });
 
   const readBody = z.strictObject({ keys: z.array(z.string().regex(/^[a-f0-9]{16}$/)).max(500), read: z.boolean() });
