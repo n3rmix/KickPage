@@ -1,10 +1,7 @@
-/** OpenRouter credit usage for the openrouter widget. Results are cached in memory, and only run while someone is looking. */
+/** OpenRouter credit usage for the openrouter widget. Results are cached in memory and refreshed every 60 seconds. */
 import { createHash } from 'node:crypto';
 import { HttpError } from './errors.ts';
 import { safeFetch } from './ssrf.ts';
-import type { Widget } from './schema.ts';
-
-type OpenRouterSettings = Extract<Widget, { type: 'openrouter' }>['settings'];
 
 export interface AccountCredits {
   total_credits: number;
@@ -23,7 +20,6 @@ export interface KeyInfo {
 
 export interface CreditsReport {
   checked_at: string;
-  interval_minutes: number;
   /** Account credits from /credits. Null when the key may not read them. */
   account: AccountCredits | null;
   /** Usage and limit of this key, from /key. Works with any API key. */
@@ -35,12 +31,16 @@ export interface OpenRouterOptions {
   apiKey?: string;
   /** API root. Tests point this at a local server. */
   baseUrl?: string;
+  /** How long a cached answer stays fresh. Default: 60 seconds. */
+  refreshMs?: number;
   timeoutMs?: number;
   /** Address policy for the API host. Tests allow loopback. */
   isAllowed?: (ip: string) => boolean;
 }
 
 const BASE_URL = 'https://openrouter.ai/api/v1';
+/** The server and the widget both refresh credits at this rate. */
+export const OPENROUTER_REFRESH_MS = 60_000;
 const MIN_GAP_MS = 5000; // a forced refresh cannot hammer the API
 const MAX_BYTES = 100_000;
 
@@ -76,19 +76,21 @@ function parseCredits(body: unknown): AccountCredits | null {
 export class OpenRouterService {
   #apiKey: string;
   #base: string;
+  #refreshMs: number;
   #timeoutMs: number;
   #isAllowed: ((ip: string) => boolean) | undefined;
-  #cache = new Map<string, { fingerprint: string; interval: number; report: CreditsReport; at: number }>();
+  #cache = new Map<string, { fingerprint: string; report: CreditsReport; at: number }>();
   #running = new Map<string, Promise<CreditsReport>>();
 
   constructor(options: OpenRouterOptions = {}) {
     this.#apiKey = options.apiKey?.trim() ?? '';
     this.#base = (options.baseUrl ?? BASE_URL).replace(/\/+$/, '');
+    this.#refreshMs = options.refreshMs ?? OPENROUTER_REFRESH_MS;
     this.#timeoutMs = options.timeoutMs ?? 10_000;
     this.#isAllowed = options.isAllowed;
   }
 
-  async get(widgetId: string, settings: OpenRouterSettings, force = false): Promise<CreditsReport> {
+  async get(widgetId: string, force = false): Promise<CreditsReport> {
     if (!this.#apiKey) {
       throw new HttpError(400, 'OPENROUTER_API_KEY is not set on the server. Add it to .env and restart KickPage.');
     }
@@ -97,16 +99,16 @@ export class OpenRouterService {
     }
     const fingerprint = createHash('sha256').update(this.#apiKey).digest('hex').slice(0, 16);
     const cached = this.#cache.get(widgetId);
-    if (cached && cached.fingerprint === fingerprint && cached.interval === settings.interval_minutes) {
+    if (cached && cached.fingerprint === fingerprint) {
       const age = Date.now() - cached.at;
-      if (age < (force ? MIN_GAP_MS : settings.interval_minutes * 60_000)) return cached.report;
+      if (age < (force ? MIN_GAP_MS : this.#refreshMs)) return cached.report;
     }
 
     let running = this.#running.get(widgetId);
     if (!running) {
-      running = this.#run(settings)
+      running = this.#run()
         .then((report) => {
-          this.#cache.set(widgetId, { fingerprint, interval: settings.interval_minutes, report, at: Date.now() });
+          this.#cache.set(widgetId, { fingerprint, report, at: Date.now() });
           return report;
         })
         .finally(() => this.#running.delete(widgetId));
@@ -130,7 +132,7 @@ export class OpenRouterService {
     }
   }
 
-  async #run(settings: OpenRouterSettings): Promise<CreditsReport> {
+  async #run(): Promise<CreditsReport> {
     const [keyResult, creditsResult] = await Promise.allSettled([
       this.#request('/key', this.#apiKey),
       this.#request('/credits', this.#apiKey),
@@ -140,7 +142,7 @@ export class OpenRouterService {
     }
     const keyResponse = keyResult.value;
     if (keyResponse.status === 401 || keyResponse.status === 403) {
-      throw new HttpError(422, `OpenRouter rejected the API key (HTTP ${keyResponse.status}). Check the key in Edit.`);
+      throw new HttpError(422, `OpenRouter rejected the API key (HTTP ${keyResponse.status}). Check OPENROUTER_API_KEY in .env.`);
     }
     if (keyResponse.status !== 200) throw new HttpError(422, `OpenRouter answered HTTP ${keyResponse.status} for the API key.`);
     const key = parseKey(keyResponse.body);
@@ -149,6 +151,6 @@ export class OpenRouterService {
     // Account credits need a key with access to /credits. Other keys still show their own usage.
     const account =
       creditsResult.status === 'fulfilled' && creditsResult.value.status === 200 ? parseCredits(creditsResult.value.body) : null;
-    return { checked_at: new Date().toISOString(), interval_minutes: settings.interval_minutes, account, key };
+    return { checked_at: new Date().toISOString(), account, key };
   }
 }

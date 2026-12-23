@@ -151,9 +151,14 @@ const statusSettings = z.strictObject({
   checks: z.array(checkSchema).max(100).default([]),
 });
 
-const openrouterSettings = z.strictObject({
-  interval_minutes: z.number().int().min(1).max(1440).default(15),
-});
+// Credits refresh every 60 seconds, so there are no settings. Old configs may still have interval_minutes; it is ignored.
+const openrouterSettings = z.preprocess((value) => {
+  if (value && typeof value === 'object' && !Array.isArray(value)) {
+    const { interval_minutes: _ignored, ...rest } = value as Record<string, unknown>;
+    return rest;
+  }
+  return value;
+}, z.strictObject({}));
 
 export const widgetSchema = z.discriminatedUnion('type', [
   z.strictObject({ ...widgetBase, type: z.literal('bookmarks'), settings: bookmarksSettings.prefault({}) }),

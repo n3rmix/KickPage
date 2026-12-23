@@ -20,7 +20,6 @@ interface KeyInfo {
 }
 interface Report {
   checked_at: string;
-  interval_minutes: number;
   account: AccountCredits | null;
   key: KeyInfo;
 }
@@ -110,7 +109,8 @@ function paint(id: string): void {
 export async function loadCredits(widget: OpenRouterWidget, force = false): Promise<void> {
   let entry = cache.get(widget.id);
   if (!entry) cache.set(widget.id, (entry = { at: 0, busy: false }));
-  if (entry.busy || (!force && Date.now() - entry.at < widget.settings.interval_minutes * 60_000)) return;
+  // The server refreshes credits every 60 seconds; this only keeps the widget from asking too often.
+  if (entry.busy || (!force && Date.now() - entry.at < 10_000)) return;
   entry.busy = true;
   try {
     entry.report = await api<Report>('GET', `/api/widgets/${widget.id}/credits${force ? '?force=1' : ''}`);
@@ -130,14 +130,14 @@ export function clearCredits(id?: string): void {
   else cache.delete(id);
 }
 
-// Keeps visible credit widgets current. Each widget's own interval decides when the server calls OpenRouter.
+// Polls the server cache, so the widget shows the numbers from the last 60 second server refresh.
 setInterval(() => {
   if (document.hidden) return;
   document.querySelectorAll<HTMLElement>('.credits-content').forEach((node) => {
     const widget = ui.data?.widgets.find((w) => w.id === node.closest<HTMLElement>('[data-id]')?.dataset.id);
     if (widget?.type === 'openrouter') void loadCredits(widget);
   });
-}, 30_000);
+}, 15_000);
 
 export function openrouterBody(widget: OpenRouterWidget): HTMLElement {
   void loadCredits(widget);

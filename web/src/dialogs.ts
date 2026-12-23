@@ -19,16 +19,24 @@ export interface Field {
   showIf?: (values: Record<string, string>) => boolean;
 }
 
+export interface FormAction {
+  label: string;
+  hint?: string;
+  run: () => void;
+}
+
 interface FormOptions {
   title: string;
   fields?: Field[];
   message?: string;
+  /** Extra buttons shown under the fields; each closes the dialog, then runs. */
+  actions?: FormAction[];
   submitLabel?: string;
   /** Throwing keeps the dialog open and shows the message. */
   onSubmit: (values: Record<string, string>, files: Record<string, File>) => Promise<void> | void;
 }
 
-export function openForm({ title, fields = [], message, submitLabel = 'Save', onSubmit }: FormOptions): void {
+export function openForm({ title, fields = [], message, actions = [], submitLabel = 'Save', onSubmit }: FormOptions): void {
   const controls = new Map<string, HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>();
   const rows: [Field, HTMLElement][] = fields.map((field) => {
     const common = { name: field.name, class: 'input', required: field.required, placeholder: field.placeholder };
@@ -102,6 +110,21 @@ export function openForm({ title, fields = [], message, submitLabel = 'Save', on
     h('h2', { class: 'dialog-title' }, title),
     message && h('p', { class: 'muted whitespace-pre-wrap break-words' }, message),
     ...rows.map(([, row]) => row),
+    actions.length > 0 &&
+      h(
+        'div',
+        { class: 'form-actions flex flex-wrap gap-2' },
+        ...actions.map((action) =>
+          button(
+            action.label,
+            () => {
+              dialog.close();
+              action.run();
+            },
+            { title: action.hint },
+          ),
+        ),
+      ),
     error,
     h('div', { class: 'flex justify-end gap-2' }, button('Cancel', () => dialog.close()), submit),
   );

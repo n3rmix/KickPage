@@ -16,30 +16,32 @@ describe('openrouter widget config', () => {
       widgets: { widgets: [{ id: 'o', type: 'openrouter', title: 'Credits', category_id: 'home', settings }] },
     });
 
-  it('defaults to a 15 minute refresh', () => {
-    const result = bundle({});
-    assert.deepEqual(result.widgets[0].settings, { interval_minutes: 15 });
+  it('has no settings of its own', () => {
+    assert.deepEqual(bundle({}).widgets[0].settings, {});
   });
 
-  it('does not accept an API key in widget settings', () => {
+  it('ignores an old interval_minutes value', () => {
+    assert.deepEqual(bundle({ interval_minutes: 10 }).widgets[0].settings, {});
+  });
+
+  it('rejects other settings, like an API key', () => {
     assert.throws(() => bundle({ api_key: 'sk-or-test' }), /api_key/);
-  });
-
-  it('rejects an interval out of range', () => {
-    assert.throws(() => bundle({ interval_minutes: 0 }), /interval_minutes/);
-    assert.throws(() => bundle({ interval_minutes: 1441 }), /interval_minutes/);
+    assert.throws(() => bundle({ unknown: 1 }), /unknown/);
   });
 });
 
 describe('openrouter credits API', () => {
   const dirs: string[] = [];
   let base = '';
+  let keyHits = 0;
+  let creditsHits = 0;
 
   // A small stand-in for the OpenRouter API. The key decides the answer.
   const upstream = createServer((req, res) => {
     const key = (req.headers.authorization ?? '').replace(/^Bearer /, '');
     const json = (status: number, body: unknown) => res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(body));
     if (req.url === '/api/v1/key') {
+      keyHits += 1;
       if (key === 'sk-or-account' || key === 'sk-or-limited') {
         return json(200, {
           data: {
@@ -56,6 +58,7 @@ describe('openrouter credits API', () => {
       return json(401, { error: { message: 'No auth credentials found', code: 401 } });
     }
     if (req.url === '/api/v1/credits') {
+      creditsHits += 1;
       if (key === 'sk-or-account') return json(200, { data: { total_credits: 100.5, total_usage: 25.75 } });
       return json(403, { error: 'forbidden' });
     }
@@ -74,12 +77,13 @@ describe('openrouter credits API', () => {
   });
 
   /** Starts the app with an OPENROUTER_API_KEY value (or none) and a fresh data folder. */
-  const open = async (apiKey?: string) => {
+  const open = async (apiKey?: string, extra: { scheduler?: boolean; refreshMs?: number } = {}) => {
     const dir = await mkdtemp(join(tmpdir(), 'kickpage-openrouter-'));
     dirs.push(dir);
     const app = await buildApp({
       configDir: dir,
-      scheduler: false,
+      scheduler: extra.scheduler ?? false,
+      ...(extra.refreshMs === undefined ? {} : { openrouterRefreshMs: extra.refreshMs }),
       openrouterBase: base,
       ...(apiKey === undefined ? {} : { openRouterKey: apiKey }),
     });
@@ -98,7 +102,9 @@ describe('openrouter credits API', () => {
   it('reads account credits and key usage with the key from the environment', async () => {
     // Spaces around the value in .env are ignored.
     const { app, dir, call, add } = await open('  sk-or-account  ');
-    const id = await add({ interval_minutes: 15 });
+    const id = await add();
+    const keyBefore = keyHits;
+    const creditsBefore = creditsHits;
     const report = (await call('GET', `/api/widgets/${id}/credits`)).json();
     assert.deepEqual(report.account, { total_credits: 100.5, total_usage: 25.75 });
     assert.equal(report.key.usage, 5.25);
@@ -106,8 +112,21 @@ describe('openrouter credits API', () => {
     assert.equal(report.key.usage_weekly, 1.5);
     assert.equal(report.key.usage_monthly, 4.2);
     assert.equal(report.key.limit, null);
-    assert.equal(report.interval_minutes, 15);
+    assert.equal(report.interval_minutes, undefined);
     assert.ok(report.checked_at);
+    assert.equal(keyHits - keyBefore, 1);
+    assert.equal(creditsHits - creditsBefore, 1);
+
+    // A second request within 60 seconds uses the cached answer.
+    const again = (await call('GET', `/api/widgets/${id}/credits`)).json();
+    assert.equal(again.checked_at, report.checked_at);
+    assert.equal(keyHits - keyBefore, 1);
+    assert.equal(creditsHits - creditsBefore, 1);
+
+    // Force also waits 5 seconds before it asks the API again.
+    const forced = (await call('GET', `/api/widgets/${id}/credits?force=1`)).json();
+    assert.equal(forced.checked_at, report.checked_at);
+    assert.equal(keyHits - keyBefore, 1);
 
     const state = (await call('GET', '/api/state')).json();
     assert.ok(!JSON.stringify(state).includes('sk-or-account'), 'the key is not sent to the browser');
@@ -115,18 +134,17 @@ describe('openrouter credits API', () => {
     await app.close();
   });
 
-  it('reloads when the refresh interval changes', async () => {
-    const { app, call, add } = await open('sk-or-account');
-    const id = await add({ interval_minutes: 15 });
-    assert.equal((await call('GET', `/api/widgets/${id}/credits`)).json().interval_minutes, 15);
-    const revision = (await call('GET', '/api/state')).json().revision;
-    const patched = await call('PATCH', `/api/widgets/${id}`, { settings: { interval_minutes: 10 } }, revision);
-    assert.equal(patched.statusCode, 200);
-    assert.deepEqual(patched.json().widgets[0].settings, { interval_minutes: 10 });
-    // A new interval is a cache miss, so this call reaches the mock again.
-    const report = (await call('GET', `/api/widgets/${id}/credits`)).json();
-    assert.equal(report.account.total_credits, 100.5);
-    assert.equal(report.interval_minutes, 10);
+  it('refreshes credits on the server without a browser request', async () => {
+    const { app, add } = await open('sk-or-account', { scheduler: true, refreshMs: 40 });
+    const keyBefore = keyHits;
+    const creditsBefore = creditsHits;
+    await add();
+    const deadline = Date.now() + 2000;
+    while ((keyHits - keyBefore < 2 || creditsHits - creditsBefore < 2) && Date.now() < deadline) {
+      await new Promise((done) => setTimeout(done, 20));
+    }
+    assert.ok(keyHits - keyBefore >= 2, 'the server calls /key again on its timer');
+    assert.ok(creditsHits - creditsBefore >= 2, 'the server calls /credits again on its timer');
     await app.close();
   });
 
@@ -154,7 +172,7 @@ describe('openrouter credits API', () => {
     const bad = await open('sk-or-bad');
     const rejected = await bad.call('GET', `/api/widgets/${await bad.add()}/credits`);
     assert.equal(rejected.statusCode, 422);
-    assert.match(rejected.json().error, /rejected the API key \(HTTP 401\)/);
+    assert.match(rejected.json().error, /rejected the API key \(HTTP 401\).*OPENROUTER_API_KEY/);
     await bad.app.close();
 
     const malformed = await open('sk-or bad key');

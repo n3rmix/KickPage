@@ -16,7 +16,7 @@ import { registerDataRoutes } from './data-routes.ts';
 import { FeedService } from './feeds.ts';
 import { checkLinks } from './link-check.ts';
 import { findNotes } from './note-search.ts';
-import { OpenRouterService } from './openrouter.ts';
+import { OPENROUTER_REFRESH_MS, OpenRouterService } from './openrouter.ts';
 import { ReadState, SavedState } from './read-state.ts';
 import { StatusService, addressPolicy } from './status.ts';
 import { applyRules } from './watch.ts';
@@ -42,6 +42,8 @@ export interface AppOptions {
   openRouterKey?: string;
   /** Overrides the OpenRouter API root. Tests point this at a local server. */
   openrouterBase?: string;
+  /** Overrides the 60 second OpenRouter credits refresh. Tests use a short delay. */
+  openrouterRefreshMs?: number;
 }
 
 const MAX_IMPORT = 100;
@@ -99,6 +101,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   const openRouter = new OpenRouterService({
     apiKey: options.openRouterKey,
     ...(options.openrouterBase ? { baseUrl: options.openrouterBase, isAllowed: () => true } : {}),
+    ...(options.openrouterRefreshMs === undefined ? {} : { refreshMs: options.openrouterRefreshMs }),
   });
   const app = Fastify({ bodyLimit: 6 * 1024 * 1024, trustProxy: options.trustProxy ?? false });
   const authed = (request: FastifyRequest) => !auth || auth.valid(readCookie(request.headers.cookie, SESSION_COOKIE));
@@ -404,7 +407,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   app.get<{ Params: { id: string }; Querystring: { force?: string } }>('/api/widgets/:id/credits', async (request) => {
     const widget = findWidget(store.data, request.params.id);
     if (widget.type !== 'openrouter') throw new HttpError(400, 'Not an OpenRouter widget');
-    return openRouter.get(widget.id, widget.settings, request.query.force === '1');
+    return openRouter.get(widget.id, request.query.force === '1');
   });
 
   const readBody = z.strictObject({ keys: z.array(z.string().regex(/^[a-f0-9]{16}$/)).max(500), read: z.boolean() });
@@ -583,6 +586,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     await app.register(fastifyStatic, { root: options.staticDir, index: false, wildcard: false, globIgnore: ['index.html'] });
   }
 
+  let creditsTimer: NodeJS.Timeout | undefined;
   if (options.scheduler ?? true) {
     feeds.startScheduler(async () => {
       await store.refresh();
@@ -596,8 +600,20 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
           : [],
       );
     });
+    // Refresh OpenRouter credits on the server every 60 seconds. The widget polls the cache and shows new numbers.
+    creditsTimer = setInterval(() => {
+      for (const widget of store.data.widgets) {
+        if (widget.type !== 'openrouter') continue;
+        // Errors are kept for the next browser request, which shows them on the widget.
+        void openRouter.get(widget.id).catch(() => {});
+      }
+    }, options.openrouterRefreshMs ?? OPENROUTER_REFRESH_MS);
+    creditsTimer.unref();
   }
-  app.addHook('onClose', async () => feeds.stop());
+  app.addHook('onClose', async () => {
+    feeds.stop();
+    if (creditsTimer) clearInterval(creditsTimer);
+  });
 
   return app;
 }

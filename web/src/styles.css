@@ -423,15 +423,13 @@
 
 .filter-input { width: 9.5rem; }
 
-.status-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem; max-width: 1500px; margin: 0 auto; padding: 0 1rem 0.4rem; }
-.status-pill { display: inline-flex; align-items: center; gap: 0.35rem; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); color: var(--text); padding: 0.08rem 0.5rem; font-size: 0.7rem; white-space: nowrap; cursor: pointer; }
-.status-pill:hover { border-color: var(--accent); }
-.status-dot { width: 0.45rem; height: 0.45rem; border-radius: 999px; background: var(--muted); }
-.status-pill.up .status-dot { background: var(--ok); }
-.status-pill.down .status-dot { background: var(--danger); }
-.status-pill-state { font-size: 0.62rem; font-weight: 700; }
-.status-pill.up .status-pill-state { color: var(--ok); }
-.status-pill.down .status-pill-state { color: var(--danger); }
+#status-strip { display: inline-flex; align-items: center; }
+.status-indicator { display: inline-grid; place-items: center; width: 1.55rem; height: 1.55rem; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); cursor: pointer; }
+.status-indicator:hover { border-color: var(--accent); }
+.status-indicator-dot { width: 0.6rem; height: 0.6rem; border-radius: 999px; background: var(--muted); }
+.status-indicator.up .status-indicator-dot { background: var(--ok); }
+.status-indicator.down .status-indicator-dot { background: var(--danger); }
+.form-actions { border-top: 1px solid var(--border); padding-top: 0.75rem; }
 
 .preview-panel { position: fixed; top: 0; right: 0; z-index: 40; display: flex; flex-direction: column; gap: 0.75rem; width: min(26rem, 100vw); height: 100vh; overflow-y: auto; background: var(--surface); color: var(--text); border-left: 1px solid var(--border); padding: 1.1rem; box-shadow: -18px 0 40px -24px rgb(0 0 0 / 0.6); animation: preview-in 220ms ease-out; }
 .preview-text { overflow-wrap: anywhere; white-space: pre-wrap; line-height: 1.5; }

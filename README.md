@@ -185,8 +185,8 @@ to turn that off. Note images in markdown are loaded from wherever they point.
 
 ## Configuration
 
-Edit in the UI (**Edit** button, or `e`) or edit the files directly. Disk edits are picked up within a few
-seconds, or immediately with **Reload config**.
+Edit in the UI (**Settings** in the top bar, or `e`) or edit the files directly. Disk edits are picked up within a few
+seconds, or immediately with **Reload config** in the settings dialog (top bar **Settings** → toolbar **Settings**).
 
 - Files are validated on startup (the app refuses to start on errors) and before every save.
 - If a running app finds a broken file, it shows a banner, keeps the last good version and blocks UI saves
@@ -241,7 +241,7 @@ widgets:
 | `rss` | `feeds: [{ name, feed_url, max_items?, refresh_interval_override? }]`, `rules?: [{ match, regex?, action?, label? }]`, `hide_read?` |
 | `search` | `url_template` (contains `%s`), `placeholder?`, `routes?: [{ name, prefix \| pattern, transform?, url_template }]` |
 | `status` | `interval_seconds?` (10 to 3600, default 60), `checks: [{ name, type: http, url, expect_status? } \| { name, type: tcp, host, port }]` |
-| `openrouter` | `interval_minutes?` (1 to 1440, default 15); the API key is `OPENROUTER_API_KEY` in `.env` |
+| `openrouter` | none; the API key is `OPENROUTER_API_KEY` in `.env` |
 | `notes` | none; text is in `notes/<widget_id>.md` |
 
 `data/cache/` holds fetched feeds. It is safe to delete. While running, the server removes cache files of
@@ -253,8 +253,8 @@ you have read (`read.json`) and saved (`saved.json`); it is part of the backup.
 
 Each RSS widget can have rules, and so can the whole app. A **global rule** applies to every RSS widget;
 per-widget rules apply to that widget only. Both kinds run together, and the global rules run first. Edit
-global rules in **Edit → Watchlist**, or in `config.yaml` under `watchlist_rules`; edit per-widget rules in
-**Edit** on the widget. A rule matches the title and summary of an article, as plain text
+global rules under **Watchlist** in the edit toolbar (top bar **Settings**), or in `config.yaml` under `watchlist_rules`; edit per-widget rules in
+**Edit** on the widget in edit mode. A rule matches the title and summary of an article, as plain text
 (case-insensitive) or as a regular expression (`regex: true`). `action: highlight` (the default) marks the
 article and shows the rule's `label` as a badge; `action: hide` removes it, and the widget says how many were
 hidden. Rules apply before the per-feed `max_items` limit, so a hidden article does not use up a slot.
@@ -291,7 +291,8 @@ A status widget shows whether things are up: an `http` check is up when it answe
 connection. Each row shows the time it responded and how long it has been in its current state. Results are
 cached for `interval_seconds` and shared by everyone viewing; **Check now** forces a refresh (at most one per
 5 seconds). Each row also shows a short bar of the last 50 results and the share that were up. This history
-is kept in memory only, so it starts empty when the server starts.
+is kept in memory only, so it starts empty when the server starts. One light in the header is green when
+all checks are up and red when any check is down; click it to jump to the status widget.
 
 By default only public addresses can be checked. To watch machines on your LAN, list their networks on the
 server: `STATUS_ALLOW_CIDRS=192.168.1.0/24,10.0.0.5`.
@@ -316,11 +317,13 @@ The widget asks OpenRouter from the server and shows:
 - usage of the key today, this week, this month and all time, from `/api/v1/key`. Any key can read this.
   When the key has a spend limit, the widget also shows how much of it is left.
 
-**Refresh** asks OpenRouter again; answers are cached for `interval_minutes` and shared by everyone viewing.
+The server asks OpenRouter every 60 seconds and shares the answer with everyone viewing. The widget polls the
+server and shows new numbers without a page reload. **Refresh** asks OpenRouter again at once (at most once
+every 5 seconds). Old `interval_minutes` values in `widgets.yaml` are ignored.
 
 ## Using it
 
-- **Add RSS feed**: one or many URLs (one per line) and/or an OPML file, into a new or existing widget.
+- **Add RSS feed** (in the settings dialog: top bar **Settings** → toolbar **Settings**): one or many URLs (one per line) and/or an OPML file, into a new or existing widget.
   Each URL is fetched and verified first; failures are listed.
 - **Live RSS updates**: an open RSS widget checks for new articles about every minute. New articles
   slide in at the top and pulse for a moment. The first load only records what is there, so old articles
@@ -339,7 +342,7 @@ The widget asks OpenRouter from the server and shows:
 - **Check links**: a bookmarks widget has a **Check links** button. The server tests each http(s) link and
   marks dead ones (for example `HTTP 404`). Links use the same address rules as feeds, so private addresses
   need `ALLOW_PRIVATE_RSS_URLS=true`. Links with other schemes such as `mailto:` are skipped.
-- **Data menu**: import a browser bookmarks file (Chrome, Firefox, Edge and Safari exports; each folder
+- **Data menu** (in the settings dialog: top bar **Settings** → toolbar **Settings**): import a browser bookmarks file (Chrome, Firefox, Edge and Safari exports; each folder
   becomes a widget, or choose an existing widget), export your bookmarks (same format, importable
   anywhere) or your feeds (OPML), export or import everything (see
   [Backup and restore](#backup-and-restore)), and log out. Links with unsafe schemes such as
@@ -359,7 +362,7 @@ Pick one in the header, or press `>_` to switch the retro terminal theme on and 
 `config.yaml`. Choose **Ember** for a warm dark look: near-black cards, cream ink, an orange accent, a
 floating glass header and a faint hairline grid behind the page. The terminal theme uses JetBrains Mono
 (bundled), square borders and optional static
-scanlines; accent and scanlines are under **Edit → Settings**. `prefers-reduced-motion` disables the
+scanlines; accent and scanlines are in the settings dialog (top bar **Settings** → toolbar **Settings**). `prefers-reduced-motion` disables the
 blinking cursor and drag animation.
 
 ## Your data

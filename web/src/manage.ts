@@ -4,7 +4,6 @@ import { api } from './api.ts';
 import type { AppState } from './api.ts';
 import { change, setState, ui } from './context.ts';
 import { openForm } from './dialogs.ts';
-import { clearCredits } from './widgets/openrouter.ts';
 import type { Category, Widget } from '../../server/schema.ts';
 
 const categoryOptions = (): [string, string][] => ui.data.categories.map((c) => [c.id, `${c.icon} ${c.name}`.trim()]);
@@ -153,7 +152,6 @@ export function editWidgetDialog(widget: Widget): void {
   const search = widget.type === 'search' ? widget.settings : null;
   const rss = widget.type === 'rss' ? widget.settings : null;
   const status = widget.type === 'status' ? widget.settings : null;
-  const openrouter = widget.type === 'openrouter' ? widget.settings : null;
   openForm({
     title: 'Edit widget',
     fields: [
@@ -168,9 +166,6 @@ export function editWidgetDialog(widget: Widget): void {
         : []),
       ...(status ? [{ name: 'interval_seconds', label: 'Check every (seconds)', type: 'number' as const, value: status.interval_seconds, min: 10, max: 3600, required: true }] : []),
       ...(rss ? [{ name: 'hide_read', label: 'Hide articles I have read', type: 'checkbox' as const, value: rss.hide_read }] : []),
-      ...(openrouter
-        ? [{ name: 'interval_minutes', label: 'Refresh every (minutes)', type: 'number' as const, value: openrouter.interval_minutes, min: 1, max: 1440, required: true }]
-        : []),
     ],
     onSubmit: async (v) => {
       const next = await api(
@@ -183,11 +178,9 @@ export function editWidgetDialog(widget: Widget): void {
           ...(search ? { settings: { url_template: v.url_template, placeholder: v.placeholder } } : {}),
           ...(rss ? { settings: { hide_read: v.hide_read === 'true' } } : {}),
           ...(status ? { settings: { interval_seconds: Number(v.interval_seconds) } } : {}),
-          ...(openrouter ? { settings: { interval_minutes: Number(v.interval_minutes) } } : {}),
         },
         revision,
       );
-      if (openrouter) clearCredits(widget.id);
       setState(next);
     },
   });
@@ -240,10 +233,15 @@ export function deleteCategoryDialog(category: Category): void {
   });
 }
 
-export function settingsDialog(): void {
+export function settingsDialog(options: { onReload: () => void; onData: () => void }): void {
   const s = ui.data.settings;
   openForm({
     title: 'Settings',
+    actions: [
+      { label: 'Add RSS feed', hint: 'Add one or more feeds to an RSS widget', run: () => addFeedDialog() },
+      { label: 'Data', hint: 'Import, export, backup', run: options.onData },
+      { label: 'Reload config', hint: 'Re-read the YAML files', run: options.onReload },
+    ],
     fields: [
       { name: 'title', label: 'App title', value: s.title, required: true },
       { name: 'theme', label: 'Theme', type: 'select', value: s.theme, options: Object.entries(THEME_NAMES) },

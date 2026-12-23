@@ -245,6 +245,7 @@ function header(): void {
       h(
         'div',
         { class: 'flex flex-wrap items-center gap-2' },
+        h('span', { id: 'status-strip', hidden: true }),
         filter,
         button('Search notes', openNotesSearch, { title: 'Search all notes' }),
         button(allCollapsed() ? 'Expand all' : 'Collapse all', toggleAllCollapsed, {
@@ -256,20 +257,16 @@ function header(): void {
           'data-compact-toggle': true,
           title: compact ? 'Compact mode is on' : 'Compact mode is off',
         }),
-        button('Add RSS feed', () => manage.addFeedDialog()),
-        button('Data', dataMenu, { title: 'Import, export, backup' }),
-        button('Reload config', () => void reloadConfig(), { title: 'Re-read the YAML files' }),
         button('?', openShortcutsHelp, { 'aria-label': 'Keyboard shortcuts', title: 'Keyboard shortcuts (?)' }),
         select,
         button('>_', toggleRetro, { 'aria-pressed': String(retro), 'aria-label': 'Toggle retro terminal theme', title: 'Retro terminal (t)' }),
-        button(ui.editing ? 'Done' : 'Edit', toggleEdit, {
+        button(ui.editing ? 'Done' : 'Settings', toggleEdit, {
           class: ui.editing ? 'btn-primary' : '',
           'aria-pressed': String(ui.editing),
           title: 'Edit mode (e)',
         }),
       ),
     ),
-    h('div', { id: 'status-strip', class: 'status-strip', 'aria-label': 'Status checks', hidden: true }),
   );
   paintStatusStrip();
 }
@@ -290,7 +287,7 @@ function toolbar(): void {
   bar.replaceChildren(
     button('+ Widget', manage.addWidgetDialog),
     button('+ Category', () => manage.categoryDialog()),
-    button('Settings', manage.settingsDialog),
+    button('Settings', () => manage.settingsDialog({ onReload: () => void reloadConfig(), onData: dataMenu })),
     button('Watchlist', watchlistRulesDialog, { title: 'Rules for every RSS widget' }),
     ...(category
       ? [

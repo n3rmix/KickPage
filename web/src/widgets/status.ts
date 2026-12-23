@@ -197,44 +197,59 @@ function paint(id: string): void {
   paintStatusStrip();
 }
 
-/** Updates the thin status strip in the header: one pill per check. */
+/** Updates the single status light in the header: red when any check is down, green when all are up. */
 export function paintStatusStrip(): void {
   const strip = document.getElementById('status-strip');
   if (!strip) return;
-  const pills: HTMLElement[] = [];
+  let total = 0;
+  const down: string[] = [];
+  let target: StatusWidget | null = null;
   for (const widget of ui.data?.widgets ?? []) {
     if (widget.type !== 'status') continue;
-    for (const check of cache.get(widget.id)?.report?.checks ?? []) {
-      pills.push(
-        h(
-          'button',
-          {
-            type: 'button',
-            class: `status-pill ${check.ok ? 'up' : 'down'}`,
-            title: `${widget.title} · ${check.name}: ${check.detail}`,
-            onclick: () => {
-              if (ui.category !== 'all' && ui.category !== widget.category_id) {
-                ui.category = widget.category_id;
-                history.replaceState(null, '', `#${widget.category_id}`);
-              }
-              rerender();
-              requestAnimationFrame(() =>
-                document.querySelector<HTMLElement>(`[data-id="${widget.id}"]`)?.scrollIntoView({
-                  block: 'center',
-                  behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
-                }),
-              );
-            },
-          },
-          h('span', { class: 'status-dot', 'aria-hidden': 'true' }),
-          check.name,
-          h('span', { class: 'status-pill-state' }, check.ok ? 'UP' : 'DOWN'),
-        ),
-      );
+    const checks = cache.get(widget.id)?.report?.checks ?? [];
+    if (checks.length > 0) target ??= widget;
+    for (const check of checks) {
+      total += 1;
+      if (!check.ok) {
+        down.push(check.name);
+        target = widget;
+      }
     }
   }
-  strip.hidden = pills.length === 0;
-  strip.replaceChildren(...pills);
+  if (!total) {
+    strip.hidden = true;
+    strip.replaceChildren();
+    return;
+  }
+  const status = down.length > 0 ? 'down' : 'up';
+  const label =
+    down.length > 0
+      ? `${down.length} of ${total} ${down.length === 1 ? 'check is' : 'checks are'} down: ${down.join(', ')}`
+      : `All ${total} ${total === 1 ? 'check is' : 'checks are'} up`;
+  strip.hidden = false;
+  strip.replaceChildren(
+    h('button', {
+      type: 'button',
+      class: `status-indicator ${status}`,
+      title: label,
+      'aria-label': `${label}. Show the status widget.`,
+      onclick: () => {
+        if (!target) return;
+        const widget = target;
+        if (ui.category !== 'all' && ui.category !== widget.category_id) {
+          ui.category = widget.category_id;
+          history.replaceState(null, '', `#${widget.category_id}`);
+        }
+        rerender();
+        requestAnimationFrame(() =>
+          document.querySelector<HTMLElement>(`[data-id="${widget.id}"]`)?.scrollIntoView({
+            block: 'center',
+            behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
+          }),
+        );
+      },
+    }, h('span', { class: 'status-indicator-dot', 'aria-hidden': 'true' })),
+  );
 }
 
 export async function loadStatus(widget: StatusWidget, force = false): Promise<void> {
