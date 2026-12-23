@@ -32,9 +32,28 @@ describe('background image API', () => {
   const files = () => readdir(join(dir, 'background'));
 
   it('starts without a background image', async () => {
-    assert.equal((await state()).settings.background_image, '');
-    assert.equal((await state()).settings.background_dim, 72);
+    const settings = (await state()).settings;
+    assert.equal(settings.background_image, '');
+    assert.equal(settings.background_image_light, '');
+    assert.equal(settings.background_dim, 72);
+    assert.equal(settings.background_blur, 0);
+    assert.equal(settings.card_opacity, 100);
     assert.equal((await app.inject({ method: 'GET', url: '/api/background' })).statusCode, 404);
+    assert.equal((await app.inject({ method: 'GET', url: '/api/background/light' })).statusCode, 404);
+  });
+
+  it('sets the background blur and card opacity from 0 to 100', async () => {
+    const patch = (payload: Record<string, number>) =>
+      app.inject({ method: 'PATCH', url: '/api/settings', payload, headers: { 'x-kickpage': '1' } });
+    assert.equal((await patch({ background_blur: 35 })).json().settings.background_blur, 35);
+    assert.equal((await patch({ background_blur: 100 })).json().settings.background_blur, 100);
+    assert.equal((await patch({ card_opacity: 60 })).json().settings.card_opacity, 60);
+    assert.equal((await patch({ card_opacity: 0 })).json().settings.card_opacity, 0);
+    for (const bad of [-1, 101, 10.5]) {
+      assert.equal((await patch({ background_blur: bad })).statusCode, 400);
+      assert.equal((await patch({ card_opacity: bad })).statusCode, 400);
+    }
+    await patch({ background_blur: 0, card_opacity: 100 });
   });
 
   it('sets the dark layer strength from 0 to 100', async () => {
@@ -146,5 +165,83 @@ describe('background image API', () => {
     assert.equal(restored.statusCode, 200);
     assert.equal(restored.json().settings.background_image, '');
     assert.deepEqual(await files(), []);
+  });
+
+  it('keeps a separate image for light themes', async () => {
+    const dark = (await upload(PNG, 'image/png')).json().settings.background_image;
+    const lightRes = await app.inject({
+      method: 'POST',
+      url: '/api/background/light',
+      payload: JPG,
+      headers: { 'x-kickpage': '1', 'content-type': 'image/jpeg' },
+    });
+    assert.equal(lightRes.statusCode, 200);
+    const light = lightRes.json().settings.background_image_light;
+    assert.match(light, /^background-[a-f0-9]{12}\.jpg$/);
+    assert.notEqual(light, dark);
+    assert.deepEqual((await files()).sort(), [dark, light].sort());
+
+    const darkImage = await app.inject({ method: 'GET', url: '/api/background' });
+    const lightImage = await app.inject({ method: 'GET', url: '/api/background/light' });
+    assert.deepEqual(darkImage.rawPayload, PNG);
+    assert.deepEqual(lightImage.rawPayload, JPG);
+    assert.equal(lightImage.headers['content-type'], 'image/jpeg');
+
+    // Replacing the dark image keeps the light image.
+    const nextDark = (await upload(GIF, 'image/gif')).json().settings.background_image;
+    assert.deepEqual((await files()).sort(), [nextDark, light].sort());
+
+    // Removing the light image keeps the dark image.
+    const removed = await app.inject({ method: 'DELETE', url: '/api/background/light', headers: { 'x-kickpage': '1' } });
+    assert.equal(removed.json().settings.background_image_light, '');
+    assert.equal((await app.inject({ method: 'GET', url: '/api/background/light' })).statusCode, 404);
+    assert.deepEqual(await files(), [nextDark]);
+    assert.deepEqual((await app.inject({ method: 'GET', url: '/api/background' })).rawPayload, GIF);
+  });
+
+  it('includes both images in a backup and restores them', async () => {
+    const dark = (await upload(PNG, 'image/png')).json().settings.background_image;
+    const lightRes = await app.inject({
+      method: 'POST',
+      url: '/api/background/light',
+      payload: WEBP,
+      headers: { 'x-kickpage': '1', 'content-type': 'image/webp' },
+    });
+    const light = lightRes.json().settings.background_image_light;
+    const backup = await app.inject({ method: 'GET', url: '/api/backup' });
+
+    await app.inject({ method: 'DELETE', url: '/api/background', headers: { 'x-kickpage': '1' } });
+    await app.inject({ method: 'DELETE', url: '/api/background/light', headers: { 'x-kickpage': '1' } });
+    assert.deepEqual(await files(), []);
+
+    const restored = await app.inject({
+      method: 'POST',
+      url: '/api/restore',
+      payload: backup.rawPayload,
+      headers: { 'x-kickpage': '1', 'content-type': 'application/zip' },
+    });
+    assert.equal(restored.statusCode, 200);
+    assert.equal(restored.json().settings.background_image, dark);
+    assert.equal(restored.json().settings.background_image_light, light);
+    assert.deepEqual((await files()).sort(), [dark, light].sort());
+    const restoredLight = await app.inject({ method: 'GET', url: '/api/background/light' });
+    assert.equal(restoredLight.headers['content-type'], 'image/webp');
+    assert.deepEqual(restoredLight.rawPayload, WEBP);
+
+    // A backup without the light image clears only that setting.
+    const { readZip, createZip } = await import('../server/zip.ts');
+    const entries = readZip(backup.rawPayload, { maxEntries: 2000, maxFileBytes: 5 * 1024 * 1024, maxTotalBytes: 40 * 1024 * 1024 }).filter(
+      (entry) => entry.name !== `background/${light}`,
+    );
+    const withoutLight = await app.inject({
+      method: 'POST',
+      url: '/api/restore',
+      payload: createZip(entries),
+      headers: { 'x-kickpage': '1', 'content-type': 'application/zip' },
+    });
+    assert.equal(withoutLight.statusCode, 200);
+    assert.equal(withoutLight.json().settings.background_image, dark);
+    assert.equal(withoutLight.json().settings.background_image_light, '');
+    assert.deepEqual(await files(), [dark]);
   });
 });

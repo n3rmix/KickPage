@@ -205,8 +205,11 @@ IDs use lowercase letters, digits, `-` and `_`.
 | `terminal_accent` | `green` | `green`, `amber`, `cyan` |
 | `scanlines` | `true` | CRT overlay in the terminal theme |
 | `show_favicons` | `true` | boolean |
-| `background_image` | `""` | File name in `data/background`, set by uploading an image in Settings; empty means none |
+| `background_image` | `""` | File name in `data/background`, set by uploading an image in Settings; empty means none. Used in dark themes, and in light themes when no light image is set |
+| `background_image_light` | `""` | Optional second image for light themes (Light, and System in light mode); empty uses `background_image` there too |
 | `background_dim` | `72` | Dark layer over the background image, 0 (picture clear) to 100 (picture hidden) |
+| `background_blur` | `0` | Blur of the background image, 0 (sharp) to 100 (very soft) |
+| `card_opacity` | `100` | Dashboard card opacity with a background image, 0 to 100 (100 keeps cards solid) |
 | `default_category` | `all` | `all` or a category id |
 | `rss_refresh_minutes` | `30` | 1 to 10080 |
 | `http_timeout_seconds` | `10` | 1 to 120 |
@@ -367,12 +370,18 @@ floating glass header and a faint hairline grid behind the page. The terminal th
 scanlines; accent and scanlines are in the settings dialog (top bar **Settings** → toolbar **Settings**). `prefers-reduced-motion` disables the
 blinking cursor and drag animation.
 
-In the same settings dialog you can upload your own **Background image** (PNG, JPG, WebP or GIF, up
-to 5 MB). It covers the whole page, with a translucent layer in the theme color so text stays readable.
+In the same settings dialog you can upload your own **Background image (dark themes)** and, if you
+want a different one there, **Background image (light themes, optional)** (PNG, JPG, WebP or GIF,
+up to 25 MB; large photos are shrunk in the browser before upload, and the stored image is at most
+5 MB and 2560 pixels on its longest side). The picture covers the whole page. In light themes the
+light image is used when set; otherwise the dark theme image is used in every theme. The images are
+stored in `data/background` and are served only to signed-in users.
+
 **Dark layer over the background (%)** sets the layer strength from 0 to 100: 0 shows the picture
-clearly, the default 72 keeps it soft, and 100 hides it behind the page color. Upload another image to
-replace it, or tick **Remove the current background image** and save. The image is stored in
-`data/background` and is served only to signed-in users.
+clearly, the default 72 keeps it soft, and 100 hides it behind the page color. **Blur of the
+background (%)** softens the picture from 0 (sharp) to 100. **Card opacity (%)** sets how solid the
+dashboard cards are: 100 hides the picture behind them, lower values let it show through. Upload
+another image to replace it, or tick the remove box and save.
 
 ## Your data
 

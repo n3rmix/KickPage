@@ -21,6 +21,42 @@ function backgroundType(file: File): string | null {
   return BACKGROUND_TYPES[ext] ?? null;
 }
 
+const MAX_BACKGROUND_BYTES = 5_000_000;
+const MAX_UPLOAD_BYTES = 25_000_000;
+const MAX_BACKGROUND_SIDE = 2560;
+
+/**
+ * Shrinks large photos in the browser before upload: scales the longest side down and encodes WebP.
+ * Small files, GIFs (to keep them animated) and files that cannot be decoded are sent as they are.
+ */
+async function shrinkImage(file: File, type: string): Promise<Blob> {
+  if (type === 'image/gif' || file.size <= 600_000 || typeof createImageBitmap !== 'function') return file;
+  let bitmap: ImageBitmap;
+  try {
+    bitmap = await createImageBitmap(file);
+  } catch {
+    return file; // Let the server check the file and show a clear error.
+  }
+  try {
+    const scale = Math.min(1, MAX_BACKGROUND_SIDE / Math.max(bitmap.width, bitmap.height));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+    const context = canvas.getContext('2d');
+    if (!context) return file;
+    context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    let best: Blob | null = null;
+    for (const quality of [0.85, 0.72, 0.6]) {
+      const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/webp', quality));
+      if (blob && (!best || blob.size < best.size)) best = blob;
+      if (blob && blob.size <= 1_200_000) break;
+    }
+    return best && best.size < file.size ? best : file;
+  } finally {
+    bitmap.close();
+  }
+}
+
 const categoryOptions = (): [string, string][] => ui.data.categories.map((c) => [c.id, `${c.icon} ${c.name}`.trim()]);
 const currentCategory = () => (ui.category === 'all' ? ui.data.categories[0].id : ui.category);
 const widthOptions: [string, string][] = [['1', '1 column'], ['2', '2 columns'], ['3', '3 columns']];
@@ -265,15 +301,27 @@ export function settingsDialog(options: { onReload: () => void; onData: () => vo
       { name: 'show_favicons', label: 'Show site favicons', type: 'checkbox', value: s.show_favicons },
       {
         name: 'background',
-        label: 'Background image',
+        label: 'Background image (dark themes)',
         type: 'file',
         accept: 'image/png,image/jpeg,image/webp,image/gif',
         binary: true,
-        maxBytes: 5_000_000,
-        hint: 'PNG, JPG, WebP or GIF, up to 5 MB. A dark layer keeps text readable.',
+        maxBytes: MAX_UPLOAD_BYTES,
+        hint: 'PNG, JPG, WebP or GIF, up to 25 MB; large photos are shrunk before upload. Used in Dark, Ember and terminal themes, and in light themes when no light image is set.',
       },
       ...(s.background_image
-        ? [{ name: 'remove_background', label: 'Remove the current background image', type: 'checkbox' as const, value: false }]
+        ? [{ name: 'remove_background', label: 'Remove the dark theme background image', type: 'checkbox' as const, value: false }]
+        : []),
+      {
+        name: 'background_light',
+        label: 'Background image (light themes, optional)',
+        type: 'file',
+        accept: 'image/png,image/jpeg,image/webp,image/gif',
+        binary: true,
+        maxBytes: MAX_UPLOAD_BYTES,
+        hint: 'PNG, JPG, WebP or GIF, up to 25 MB. Shown in Light, and in System when the system uses light mode.',
+      },
+      ...(s.background_image_light
+        ? [{ name: 'remove_background_light', label: 'Remove the light theme background image', type: 'checkbox' as const, value: false }]
         : []),
       {
         name: 'background_dim',
@@ -285,25 +333,71 @@ export function settingsDialog(options: { onReload: () => void; onData: () => vo
         required: true,
         hint: '0 shows the picture clearly. 100 hides it behind the page color.',
       },
+      {
+        name: 'background_blur',
+        label: 'Blur of the background (%)',
+        type: 'number',
+        value: s.background_blur,
+        min: 0,
+        max: 100,
+        required: true,
+        hint: '0 keeps the picture sharp. 100 makes it very soft, which helps busy photos.',
+      },
+      {
+        name: 'card_opacity',
+        label: 'Card opacity (%)',
+        type: 'number',
+        value: s.card_opacity,
+        min: 0,
+        max: 100,
+        required: true,
+        hint: '100 keeps cards solid. Lower values let the background picture show through.',
+      },
       { name: 'default_category', label: 'Landing view', type: 'select', value: s.default_category, options: [['all', 'All'], ...categoryOptions()] },
       { name: 'rss_refresh_minutes', label: 'RSS refresh (minutes)', type: 'number', value: s.rss_refresh_minutes, min: 1, max: 10080, required: true },
       { name: 'http_timeout_seconds', label: 'Feed timeout (seconds)', type: 'number', value: s.http_timeout_seconds, min: 1, max: 120, required: true },
     ],
     onSubmit: async (v, files) => {
-      const { background: _background, remove_background: _remove, ...values } = v;
-      const file = files.background;
-      const type = file ? backgroundType(file) : null;
-      if (file && !type) throw new Error('Choose a PNG, JPG, WebP or GIF image.');
+      const {
+        background: _background,
+        remove_background: _remove,
+        background_light: _backgroundLight,
+        remove_background_light: _removeLight,
+        ...values
+      } = v;
+      const uploads: [url: string, file: File, type: string][] = [];
+      for (const [field, url, label] of [
+        ['background', '/api/background', 'dark theme'],
+        ['background_light', '/api/background/light', 'light theme'],
+      ] as const) {
+        const file = files[field];
+        if (!file) continue;
+        const type = backgroundType(file);
+        if (!type) throw new Error(`Choose a PNG, JPG, WebP or GIF image for the ${label}.`);
+        uploads.push([url, file, type]);
+      }
+      const prepared: [url: string, blob: Blob][] = [];
+      for (const [url, file, type] of uploads) {
+        const blob = await shrinkImage(file, type);
+        if (blob.size > MAX_BACKGROUND_BYTES) throw new Error('The image is still larger than 5 MB after shrinking. Choose a smaller file.');
+        prepared.push([url, blob]);
+      }
+
       let next = await api<AppState>('PATCH', '/api/settings', {
         ...values,
         scanlines: v.scanlines === 'true',
         show_favicons: v.show_favicons === 'true',
         background_dim: Number(v.background_dim),
+        background_blur: Number(v.background_blur),
+        card_opacity: Number(v.card_opacity),
         rss_refresh_minutes: Number(v.rss_refresh_minutes),
         http_timeout_seconds: Number(v.http_timeout_seconds),
       });
-      if (file && type) next = await api<AppState>('POST', '/api/background', file.slice(0, file.size, type));
-      else if (v.remove_background === 'true' && s.background_image) next = await api<AppState>('DELETE', '/api/background');
+      for (const [url, blob] of prepared) next = await api<AppState>('POST', url, blob);
+      if (v.remove_background === 'true' && s.background_image && !files.background) next = await api<AppState>('DELETE', '/api/background');
+      if (v.remove_background_light === 'true' && s.background_image_light && !files.background_light) {
+        next = await api<AppState>('DELETE', '/api/background/light');
+      }
       setState(next);
     },
   });

@@ -38,12 +38,22 @@ function applyTheme(settings: Settings): void {
   root.accent = settings.terminal_accent;
   root.scanlines = String(settings.scanlines);
   document.title = settings.title;
-  // A custom background is served from the data folder; the file name changes with new uploads.
-  const hasBackground = Boolean(settings.background_image);
+  // Light themes can show their own image; without one they use the main image.
+  const lightTheme = settings.theme === 'light' || (settings.theme === 'system' && matchMedia('(prefers-color-scheme: light)').matches);
+  const lightImage = lightTheme && settings.background_image_light ? settings.background_image_light : '';
+  const backgroundName = lightImage || settings.background_image;
+  const hasBackground = Boolean(backgroundName);
   element.classList.toggle('has-background', hasBackground);
-  if (hasBackground) element.style.setProperty('--custom-background', `url("/api/background?v=${encodeURIComponent(settings.background_image)}")`);
-  else element.style.removeProperty('--custom-background');
+  if (hasBackground) {
+    const path = lightImage ? '/api/background/light' : '/api/background';
+    element.style.setProperty('--custom-background', `url("${path}?v=${encodeURIComponent(backgroundName)}")`);
+  } else {
+    element.style.removeProperty('--custom-background');
+  }
   element.style.setProperty('--background-dim', `${settings.background_dim}%`);
+  element.style.setProperty('--background-blur', `${settings.background_blur * 0.2}px`);
+  element.style.setProperty('--background-scale', String(1 + (settings.background_blur / 100) * 0.1));
+  element.style.setProperty('--card-opacity', `${settings.card_opacity}%`);
 }
 
 function setTheme(theme: Settings['theme']): void {
@@ -562,6 +572,10 @@ setInterval(() => {
 }, 60_000);
 
 applyCompact();
+// System theme can switch between light and dark while the page is open.
+matchMedia('(prefers-color-scheme: light)').addEventListener('change', () => {
+  if (ui.data?.settings.theme === 'system') applyTheme(ui.data.settings);
+});
 onRender(render);
 setUnauthorizedHandler(showLogin);
 try {

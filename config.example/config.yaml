@@ -5,6 +5,8 @@ terminal_accent: green     # green | amber | cyan (retro-terminal only)
 scanlines: true
 show_favicons: true
 background_dim: 72         # dark layer over the background image, 0 to 100 percent
+background_blur: 0         # blur of the background image, 0 to 100 percent
+card_opacity: 100          # dashboard card opacity, 0 to 100 percent (100 is solid)
 default_category: all      # "all" or a category id
 rss_refresh_minutes: 30
 http_timeout_seconds: 10

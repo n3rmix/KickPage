@@ -49,13 +49,22 @@ export const settingsSchema = z.strictObject({
   terminal_accent: z.enum(ACCENTS).default('green'),
   scanlines: z.boolean().default(true),
   show_favicons: z.boolean().default(true),
-  /** Image file in data/background, set by uploading one in Settings; empty means none. */
+  /** Image file in data/background, set by uploading one in Settings; empty means none. Used in dark themes, and in light themes when no light image is set. */
   background_image: z
+    .string()
+    .regex(/^(|background-[a-f0-9]{12}\.(png|jpg|gif|webp))$/, 'must be empty or a background file name')
+    .default(''),
+  /** Optional image for light themes (Light, and System when the system uses light mode). */
+  background_image_light: z
     .string()
     .regex(/^(|background-[a-f0-9]{12}\.(png|jpg|gif|webp))$/, 'must be empty or a background file name')
     .default(''),
   /** Percent of the page color laid over the background image: 0 shows the picture, 100 hides it. */
   background_dim: z.number().int().min(0).max(100).default(72),
+  /** Percent of blur on the background image: 0 keeps it sharp, 100 makes it very soft. */
+  background_blur: z.number().int().min(0).max(100).default(0),
+  /** Percent opacity of the dashboard cards: 100 keeps them solid, lower lets the background image show through. */
+  card_opacity: z.number().int().min(0).max(100).default(100),
   default_category: id.default(ALL_CATEGORY),
   rss_refresh_minutes: z.number().int().min(1).max(10080).default(30),
   http_timeout_seconds: z.number().int().min(1).max(120).default(10),

@@ -19,8 +19,8 @@ export interface ParsedBackup {
   read: ReadData | null;
   /** null when the backup has no saved articles. */
   saved: SavedData | null;
-  /** The uploaded background image from the backup, if it is present and valid. */
-  background: { name: string; data: Buffer } | null;
+  /** The background images from the backup that are present and valid (dark slot and optional light slot). */
+  backgrounds: { name: string; data: Buffer }[];
   /** Files in the zip that were not used. */
   ignored: string[];
 }
@@ -126,19 +126,22 @@ export function parseBackup(zip: Buffer): ParsedBackup {
     }
   }
 
-  // The background image is optional. If the setting points to a missing or broken file, clear it.
-  let background: { name: string; data: Buffer } | null = null;
-  const backgroundName = bundle.settings.background_image;
-  if (backgroundName) {
-    const data = take(`background/${backgroundName}`);
+  // Background images are optional. If a setting points to a missing or broken file, clear that setting.
+  const backgrounds: { name: string; data: Buffer }[] = [];
+  const seenBackgrounds = new Map<string, Buffer>();
+  for (const key of ['background_image', 'background_image_light'] as const) {
+    const name = bundle.settings[key];
+    if (!name) continue;
+    const data = seenBackgrounds.get(name) ?? take(`background/${name}`);
     const kind = data ? detectImage(data) : null;
-    if (data && kind && backgroundName.endsWith(`.${kind.ext}`)) {
-      background = { name: backgroundName, data };
+    if (data && kind && name.endsWith(`.${kind.ext}`)) {
+      if (!seenBackgrounds.has(name)) backgrounds.push({ name, data });
+      seenBackgrounds.set(name, data);
     } else {
-      (raw.settings as Record<string, unknown>).background_image = '';
+      (raw.settings as Record<string, unknown>)[key] = '';
     }
   }
 
   const ignored = [...files.keys()].filter((name) => !used.has(name)).slice(0, 20);
-  return { raw, bundle, notes, read, saved, background, ignored };
+  return { raw, bundle, notes, read, saved, backgrounds, ignored };
 }

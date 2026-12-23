@@ -68,14 +68,15 @@ export async function readBackground(store: ConfigStore, name: string): Promise<
   });
 }
 
-/** Removes every stored background image, except `keep` when given. */
-export async function removeBackgroundFiles(store: ConfigStore, keep?: string): Promise<void> {
+/** Removes every stored background image, except the files named in `keep`. */
+export async function removeBackgroundFiles(store: ConfigStore, keep: string[] = []): Promise<void> {
   const names = await readdir(store.backgroundDir).catch(() => [] as string[]);
-  await Promise.all(names.filter((name) => name !== keep).map((name) => rm(join(store.backgroundDir, name), { recursive: true, force: true })));
+  const kept = new Set(keep);
+  await Promise.all(names.filter((name) => !kept.has(name)).map((name) => rm(join(store.backgroundDir, name), { recursive: true, force: true })));
 }
 
-/** Used by restore: drops the current image and writes the one from the backup, if any. */
-export async function replaceBackground(store: ConfigStore, image: { name: string; data: Buffer } | null): Promise<void> {
+/** Used by restore: drops the current images and writes the ones from the backup, if any. */
+export async function replaceBackground(store: ConfigStore, images: { name: string; data: Buffer }[]): Promise<void> {
   await removeBackgroundFiles(store);
-  if (image) await writeBackground(store, image.name, image.data);
+  for (const image of images) await writeBackground(store, image.name, image.data);
 }

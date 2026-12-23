@@ -171,7 +171,7 @@ export function registerDataRoutes(app: FastifyInstance, store: ConfigStore, sta
     await store.replaceAll(backup.raw, backup.notes);
     await readState.replace(backup.read);
     await savedState.replace(backup.saved);
-    await replaceBackground(store, backup.background);
+    await replaceBackground(store, backup.backgrounds);
     const { widgets, categories } = backup.bundle;
     return {
       ...state(),

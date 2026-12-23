@@ -585,8 +585,12 @@ html.compact .credits-footer { display: none; }
 }
 
 /* ---- custom background image ---------------------------------------------- */
-/* A translucent layer in the page color keeps text and cards readable over the picture. */
-html.has-background body {
+/* A fixed layer behind the page. A translucent layer in the page color keeps text and cards readable over the picture. */
+#bg-layer {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
   background-image:
     linear-gradient(
       color-mix(in srgb, var(--bg) var(--background-dim, 72%), transparent),
@@ -596,7 +600,20 @@ html.has-background body {
   background-size: cover;
   background-position: center;
   background-repeat: no-repeat;
-  background-attachment: fixed;
+  filter: blur(var(--background-blur, 0px));
+  transform: scale(var(--background-scale, 1));
+}
+html:not(.has-background) #bg-layer { display: none; }
+/* The Ember page glow would cover the picture, so the layer replaces it. */
+html.has-background[data-theme='ember'] body { background: none; }
+/* Card opacity: 100 keeps cards solid; lower values let the picture show through. */
+html.has-background .widget { background: color-mix(in srgb, var(--surface) var(--card-opacity, 100%), transparent); }
+html.has-background[data-theme='ember'] .widget {
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, #191514 var(--card-opacity, 100%), transparent),
+    color-mix(in srgb, #121010 var(--card-opacity, 100%), transparent)
+  );
 }
 
 @media (prefers-reduced-motion: reduce) {
