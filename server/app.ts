@@ -8,6 +8,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { z } from 'zod';
 import { writeFileAtomic } from './atomic.ts';
+import { MAX_BACKGROUND_BYTES, backgroundName, detectImage, mimeOfBackground, readBackground, removeBackgroundFiles, writeBackground } from './background.ts';
 import { SESSION_COOKIE, createAuth, readCookie } from './auth.ts';
 import type { AuthOptions } from './auth.ts';
 import { HttpError } from './errors.ts';
@@ -191,6 +192,47 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     await store.mutate((draft) => {
       draft.settings = parseBody(settingsSchema, { ...draft.settings, ...patch });
     });
+    return state();
+  });
+
+  // ---- background image ---------------------------------------------------
+  // Image uploads are sent as the raw request body (not JSON), so they get their own size limit.
+  app.addContentTypeParser(/^image\//, { parseAs: 'buffer', bodyLimit: MAX_BACKGROUND_BYTES }, (_request, body, done) => done(null, body));
+
+  app.get('/api/background', async (_request, reply) => {
+    await store.refresh();
+    const name = store.data.settings.background_image;
+    if (!name) throw new HttpError(404, 'No background image is set');
+    const image = await readBackground(store, name);
+    if (!image) throw new HttpError(404, 'The background image file is missing. Upload it again in Settings.');
+    return reply.header('content-type', mimeOfBackground(name)).send(image);
+  });
+
+  app.post('/api/background', { bodyLimit: MAX_BACKGROUND_BYTES }, async (request) => {
+    if (!Buffer.isBuffer(request.body) || !request.body.length) {
+      throw new HttpError(400, 'Send the image as the request body with an image content type.');
+    }
+    const kind = detectImage(request.body);
+    if (!kind) throw new HttpError(400, 'That file is not a PNG, JPG, WebP or GIF image.');
+    const name = backgroundName(request.body, kind.ext);
+    await writeBackground(store, name, request.body);
+    try {
+      await store.mutate((draft) => {
+        draft.settings.background_image = name;
+      });
+    } catch (error) {
+      await removeBackgroundFiles(store, store.data.settings.background_image).catch(() => {});
+      throw error;
+    }
+    await removeBackgroundFiles(store, name);
+    return state();
+  });
+
+  app.delete('/api/background', async () => {
+    await store.mutate((draft) => {
+      draft.settings.background_image = '';
+    });
+    await removeBackgroundFiles(store);
     return state();
   });
 

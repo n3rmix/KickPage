@@ -1,5 +1,6 @@
 /** Reads a backup zip (see /api/backup) and checks it before anything on disk is touched. */
 import { parse } from 'yaml';
+import { detectImage } from './background.ts';
 import { HttpError } from './errors.ts';
 import { ConfigError, ID_PATTERN, validateBundle } from './schema.ts';
 import type { ConfigBundle } from './schema.ts';
@@ -18,6 +19,8 @@ export interface ParsedBackup {
   read: ReadData | null;
   /** null when the backup has no saved articles. */
   saved: SavedData | null;
+  /** The uploaded background image from the backup, if it is present and valid. */
+  background: { name: string; data: Buffer } | null;
   /** Files in the zip that were not used. */
   ignored: string[];
 }
@@ -123,6 +126,19 @@ export function parseBackup(zip: Buffer): ParsedBackup {
     }
   }
 
+  // The background image is optional. If the setting points to a missing or broken file, clear it.
+  let background: { name: string; data: Buffer } | null = null;
+  const backgroundName = bundle.settings.background_image;
+  if (backgroundName) {
+    const data = take(`background/${backgroundName}`);
+    const kind = data ? detectImage(data) : null;
+    if (data && kind && backgroundName.endsWith(`.${kind.ext}`)) {
+      background = { name: backgroundName, data };
+    } else {
+      (raw.settings as Record<string, unknown>).background_image = '';
+    }
+  }
+
   const ignored = [...files.keys()].filter((name) => !used.has(name)).slice(0, 20);
-  return { raw, bundle, notes, read, saved, ignored };
+  return { raw, bundle, notes, read, saved, background, ignored };
 }

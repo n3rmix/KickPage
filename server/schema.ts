@@ -49,6 +49,11 @@ export const settingsSchema = z.strictObject({
   terminal_accent: z.enum(ACCENTS).default('green'),
   scanlines: z.boolean().default(true),
   show_favicons: z.boolean().default(true),
+  /** Image file in data/background, set by uploading one in Settings; empty means none. */
+  background_image: z
+    .string()
+    .regex(/^(|background-[a-f0-9]{12}\.(png|jpg|gif|webp))$/, 'must be empty or a background file name')
+    .default(''),
   default_category: id.default(ALL_CATEGORY),
   rss_refresh_minutes: z.number().int().min(1).max(10080).default(30),
   http_timeout_seconds: z.number().int().min(1).max(120).default(10),

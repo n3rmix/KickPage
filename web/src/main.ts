@@ -38,6 +38,11 @@ function applyTheme(settings: Settings): void {
   root.accent = settings.terminal_accent;
   root.scanlines = String(settings.scanlines);
   document.title = settings.title;
+  // A custom background is served from the data folder; the file name changes with new uploads.
+  const hasBackground = Boolean(settings.background_image);
+  element.classList.toggle('has-background', hasBackground);
+  if (hasBackground) element.style.setProperty('--custom-background', `url("/api/background?v=${encodeURIComponent(settings.background_image)}")`);
+  else element.style.removeProperty('--custom-background');
 }
 
 function setTheme(theme: Settings['theme']): void {

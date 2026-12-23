@@ -205,6 +205,7 @@ IDs use lowercase letters, digits, `-` and `_`.
 | `terminal_accent` | `green` | `green`, `amber`, `cyan` |
 | `scanlines` | `true` | CRT overlay in the terminal theme |
 | `show_favicons` | `true` | boolean |
+| `background_image` | `""` | File name in `data/background`, set by uploading an image in Settings; empty means none |
 | `default_category` | `all` | `all` or a category id |
 | `rss_refresh_minutes` | `30` | 1 to 10080 |
 | `http_timeout_seconds` | `10` | 1 to 120 |
@@ -365,6 +366,11 @@ floating glass header and a faint hairline grid behind the page. The terminal th
 scanlines; accent and scanlines are in the settings dialog (top bar **Settings** → toolbar **Settings**). `prefers-reduced-motion` disables the
 blinking cursor and drag animation.
 
+In the same settings dialog you can upload your own **Background image** (PNG, JPG, WebP or GIF, up
+to 5 MB). It covers the whole page, with a translucent layer in the theme color so text stays readable.
+Upload another image to replace it, or tick **Remove the current background image** and save. The image
+is stored in `data/background` and is served only to signed-in users.
+
 ## Your data
 
 Everything you create (settings, categories, widgets with their feeds and bookmarks, notes, read markers)
@@ -379,6 +385,7 @@ data/
   notes/<widget id>.md                         your notes
   state/read.json                              which articles you have read
   state/saved.json                             articles you have saved
+  background/                                  your uploaded background image
   cache/                                       fetched feeds, safe to delete
   backups/                                     automatic copies made before an import
 ```
@@ -398,8 +405,8 @@ With Docker, `CONFIG_DIR` is set explicitly, so nothing is copied for you: see [
 ## Backup and restore
 
 - **Data → Export all data** downloads one zip with settings, categories, widgets (feeds and bookmarks),
-  notes and read markers. It does not contain the password, session secret or `OPENROUTER_API_KEY` (those are
-  in `.env`), nor the feed cache.
+  notes, read markers and the custom background image. It does not contain the password, session secret or
+  `OPENROUTER_API_KEY` (those are in `.env`), nor the feed cache.
 - **Data → Import all data…** takes such a zip and **replaces** everything with it. The zip is checked
   completely first (an invalid file changes nothing), and what is there now is saved as
   `data/backups/before-restore-<date>.zip` (the newest 5 are kept). Importing that file undoes the import.

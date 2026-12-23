@@ -3,6 +3,7 @@ import type { FastifyInstance } from 'fastify';
 import { mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { z } from 'zod';
+import { replaceBackground } from './background.ts';
 import { buildBookmarksHtml, parseBookmarks } from './bookmarks.ts';
 import type { ExportFolder } from './bookmarks.ts';
 import { HttpError } from './errors.ts';
@@ -48,6 +49,7 @@ async function buildBackup(store: ConfigStore): Promise<Buffer> {
   for (const file of ['config.yaml', 'categories.yaml', 'widgets.yaml']) await add(file, join(store.dir, file));
   for (const file of await filesIn(store.notesDir, '.md')) await add(`notes/${file}`, join(store.notesDir, file));
   for (const file of await filesIn(store.stateDir, '.json')) await add(`state/${file}`, join(store.stateDir, file));
+  for (const file of await filesIn(store.backgroundDir, '')) await add(`background/${file}`, join(store.backgroundDir, file));
   return createZip(entries);
 }
 
@@ -169,6 +171,7 @@ export function registerDataRoutes(app: FastifyInstance, store: ConfigStore, sta
     await store.replaceAll(backup.raw, backup.notes);
     await readState.replace(backup.read);
     await savedState.replace(backup.saved);
+    await replaceBackground(store, backup.background);
     const { widgets, categories } = backup.bundle;
     return {
       ...state(),

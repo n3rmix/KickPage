@@ -584,6 +584,18 @@ html.compact .credits-footer { display: none; }
   .news-ticker { align-items: flex-start; }
 }
 
+/* ---- custom background image ---------------------------------------------- */
+/* A translucent layer in the page color keeps text and cards readable over the picture. */
+html.has-background body {
+  background-image:
+    linear-gradient(color-mix(in srgb, var(--bg) 72%, transparent), color-mix(in srgb, var(--bg) 72%, transparent)),
+    var(--custom-background);
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+  background-attachment: fixed;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }

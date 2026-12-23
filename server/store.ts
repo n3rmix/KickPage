@@ -37,6 +37,8 @@ export class ConfigStore {
   readonly cacheDir: string;
   /** Small pieces of your own state, such as read markers. Included in backups. */
   readonly stateDir: string;
+  /** Uploaded background image (one file; the name is in settings.background_image). */
+  readonly backgroundDir: string;
   /** Set when the files on disk are invalid; the last good config stays in use. */
   error: string | null = null;
   revision = '';
@@ -50,6 +52,7 @@ export class ConfigStore {
     this.notesDir = join(dir, 'notes');
     this.cacheDir = join(dir, 'cache');
     this.stateDir = join(dir, 'state');
+    this.backgroundDir = join(dir, 'background');
   }
 
   get data(): ConfigBundle {
@@ -62,6 +65,7 @@ export class ConfigStore {
     await mkdir(this.notesDir, { recursive: true });
     await mkdir(this.cacheDir, { recursive: true });
     await mkdir(this.stateDir, { recursive: true });
+    await mkdir(this.backgroundDir, { recursive: true });
     for (const section of SECTIONS) {
       const path = join(this.dir, FILES[section]);
       try {

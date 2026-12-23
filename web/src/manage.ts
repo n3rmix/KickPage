@@ -6,6 +6,21 @@ import { change, setState, ui } from './context.ts';
 import { openForm } from './dialogs.ts';
 import type { Category, Widget } from '../../server/schema.ts';
 
+const BACKGROUND_TYPES: Record<string, string> = {
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  webp: 'image/webp',
+  gif: 'image/gif',
+};
+
+/** Content type for an image file. Some browsers leave File.type empty, so the extension is the fallback. */
+function backgroundType(file: File): string | null {
+  if (Object.values(BACKGROUND_TYPES).includes(file.type)) return file.type;
+  const ext = file.name.toLowerCase().split('.').pop() ?? '';
+  return BACKGROUND_TYPES[ext] ?? null;
+}
+
 const categoryOptions = (): [string, string][] => ui.data.categories.map((c) => [c.id, `${c.icon} ${c.name}`.trim()]);
 const currentCategory = () => (ui.category === 'all' ? ui.data.categories[0].id : ui.category);
 const widthOptions: [string, string][] = [['1', '1 column'], ['2', '2 columns'], ['3', '3 columns']];
@@ -248,20 +263,37 @@ export function settingsDialog(options: { onReload: () => void; onData: () => vo
       { name: 'terminal_accent', label: 'Terminal accent', type: 'select', value: s.terminal_accent, options: Object.entries(ACCENT_NAMES) },
       { name: 'scanlines', label: 'CRT scanlines (terminal theme)', type: 'checkbox', value: s.scanlines },
       { name: 'show_favicons', label: 'Show site favicons', type: 'checkbox', value: s.show_favicons },
+      {
+        name: 'background',
+        label: 'Background image',
+        type: 'file',
+        accept: 'image/png,image/jpeg,image/webp,image/gif',
+        binary: true,
+        maxBytes: 5_000_000,
+        hint: 'PNG, JPG, WebP or GIF, up to 5 MB. A dark layer keeps text readable.',
+      },
+      ...(s.background_image
+        ? [{ name: 'remove_background', label: 'Remove the current background image', type: 'checkbox' as const, value: false }]
+        : []),
       { name: 'default_category', label: 'Landing view', type: 'select', value: s.default_category, options: [['all', 'All'], ...categoryOptions()] },
       { name: 'rss_refresh_minutes', label: 'RSS refresh (minutes)', type: 'number', value: s.rss_refresh_minutes, min: 1, max: 10080, required: true },
       { name: 'http_timeout_seconds', label: 'Feed timeout (seconds)', type: 'number', value: s.http_timeout_seconds, min: 1, max: 120, required: true },
     ],
-    onSubmit: async (v) => {
-      setState(
-        await api('PATCH', '/api/settings', {
-          ...v,
-          scanlines: v.scanlines === 'true',
-          show_favicons: v.show_favicons === 'true',
-          rss_refresh_minutes: Number(v.rss_refresh_minutes),
-          http_timeout_seconds: Number(v.http_timeout_seconds),
-        }),
-      );
+    onSubmit: async (v, files) => {
+      const { background: _background, remove_background: _remove, ...values } = v;
+      const file = files.background;
+      const type = file ? backgroundType(file) : null;
+      if (file && !type) throw new Error('Choose a PNG, JPG, WebP or GIF image.');
+      let next = await api<AppState>('PATCH', '/api/settings', {
+        ...values,
+        scanlines: v.scanlines === 'true',
+        show_favicons: v.show_favicons === 'true',
+        rss_refresh_minutes: Number(v.rss_refresh_minutes),
+        http_timeout_seconds: Number(v.http_timeout_seconds),
+      });
+      if (file && type) next = await api<AppState>('POST', '/api/background', file.slice(0, file.size, type));
+      else if (v.remove_background === 'true' && s.background_image) next = await api<AppState>('DELETE', '/api/background');
+      setState(next);
     },
   });
 }
