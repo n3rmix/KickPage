@@ -54,6 +54,8 @@ export const settingsSchema = z.strictObject({
     .string()
     .regex(/^(|background-[a-f0-9]{12}\.(png|jpg|gif|webp))$/, 'must be empty or a background file name')
     .default(''),
+  /** Percent of the page color laid over the background image: 0 shows the picture, 100 hides it. */
+  background_dim: z.number().int().min(0).max(100).default(72),
   default_category: id.default(ALL_CATEGORY),
   rss_refresh_minutes: z.number().int().min(1).max(10080).default(30),
   http_timeout_seconds: z.number().int().min(1).max(120).default(10),

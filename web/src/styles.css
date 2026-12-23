@@ -588,7 +588,10 @@ html.compact .credits-footer { display: none; }
 /* A translucent layer in the page color keeps text and cards readable over the picture. */
 html.has-background body {
   background-image:
-    linear-gradient(color-mix(in srgb, var(--bg) 72%, transparent), color-mix(in srgb, var(--bg) 72%, transparent)),
+    linear-gradient(
+      color-mix(in srgb, var(--bg) var(--background-dim, 72%), transparent),
+      color-mix(in srgb, var(--bg) var(--background-dim, 72%), transparent)
+    ),
     var(--custom-background);
   background-size: cover;
   background-position: center;

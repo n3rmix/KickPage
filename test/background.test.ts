@@ -33,7 +33,20 @@ describe('background image API', () => {
 
   it('starts without a background image', async () => {
     assert.equal((await state()).settings.background_image, '');
+    assert.equal((await state()).settings.background_dim, 72);
     assert.equal((await app.inject({ method: 'GET', url: '/api/background' })).statusCode, 404);
+  });
+
+  it('sets the dark layer strength from 0 to 100', async () => {
+    const patch = (value: number) =>
+      app.inject({ method: 'PATCH', url: '/api/settings', payload: { background_dim: value }, headers: { 'x-kickpage': '1' } });
+    const clear = await patch(0);
+    assert.equal(clear.statusCode, 200);
+    assert.equal(clear.json().settings.background_dim, 0);
+    const solid = await patch(100);
+    assert.equal(solid.json().settings.background_dim, 100);
+    for (const bad of [-1, 101, 12.5]) assert.equal((await patch(bad)).statusCode, 400);
+    assert.equal((await patch(72)).json().settings.background_dim, 72);
   });
 
   it('accepts an uploaded PNG and serves it back', async () => {

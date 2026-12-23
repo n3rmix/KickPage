@@ -206,6 +206,7 @@ IDs use lowercase letters, digits, `-` and `_`.
 | `scanlines` | `true` | CRT overlay in the terminal theme |
 | `show_favicons` | `true` | boolean |
 | `background_image` | `""` | File name in `data/background`, set by uploading an image in Settings; empty means none |
+| `background_dim` | `72` | Dark layer over the background image, 0 (picture clear) to 100 (picture hidden) |
 | `default_category` | `all` | `all` or a category id |
 | `rss_refresh_minutes` | `30` | 1 to 10080 |
 | `http_timeout_seconds` | `10` | 1 to 120 |
@@ -368,8 +369,10 @@ blinking cursor and drag animation.
 
 In the same settings dialog you can upload your own **Background image** (PNG, JPG, WebP or GIF, up
 to 5 MB). It covers the whole page, with a translucent layer in the theme color so text stays readable.
-Upload another image to replace it, or tick **Remove the current background image** and save. The image
-is stored in `data/background` and is served only to signed-in users.
+**Dark layer over the background (%)** sets the layer strength from 0 to 100: 0 shows the picture
+clearly, the default 72 keeps it soft, and 100 hides it behind the page color. Upload another image to
+replace it, or tick **Remove the current background image** and save. The image is stored in
+`data/background` and is served only to signed-in users.
 
 ## Your data
 

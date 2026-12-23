@@ -43,6 +43,7 @@ function applyTheme(settings: Settings): void {
   element.classList.toggle('has-background', hasBackground);
   if (hasBackground) element.style.setProperty('--custom-background', `url("/api/background?v=${encodeURIComponent(settings.background_image)}")`);
   else element.style.removeProperty('--custom-background');
+  element.style.setProperty('--background-dim', `${settings.background_dim}%`);
 }
 
 function setTheme(theme: Settings['theme']): void {

@@ -275,6 +275,16 @@ export function settingsDialog(options: { onReload: () => void; onData: () => vo
       ...(s.background_image
         ? [{ name: 'remove_background', label: 'Remove the current background image', type: 'checkbox' as const, value: false }]
         : []),
+      {
+        name: 'background_dim',
+        label: 'Dark layer over the background (%)',
+        type: 'number',
+        value: s.background_dim,
+        min: 0,
+        max: 100,
+        required: true,
+        hint: '0 shows the picture clearly. 100 hides it behind the page color.',
+      },
       { name: 'default_category', label: 'Landing view', type: 'select', value: s.default_category, options: [['all', 'All'], ...categoryOptions()] },
       { name: 'rss_refresh_minutes', label: 'RSS refresh (minutes)', type: 'number', value: s.rss_refresh_minutes, min: 1, max: 10080, required: true },
       { name: 'http_timeout_seconds', label: 'Feed timeout (seconds)', type: 'number', value: s.http_timeout_seconds, min: 1, max: 120, required: true },
@@ -288,6 +298,7 @@ export function settingsDialog(options: { onReload: () => void; onData: () => vo
         ...values,
         scanlines: v.scanlines === 'true',
         show_favicons: v.show_favicons === 'true',
+        background_dim: Number(v.background_dim),
         rss_refresh_minutes: Number(v.rss_refresh_minutes),
         http_timeout_seconds: Number(v.http_timeout_seconds),
       });
