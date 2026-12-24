@@ -19,6 +19,7 @@ import { briefingBody, clearBriefings, loadBriefing } from './widgets/briefing.t
 import { calendarBody, clearCalendars, loadCalendar } from './widgets/calendar.ts';
 import { clearTasks, tasksBody } from './widgets/tasks.ts';
 import { clearWeather, loadWeather, weatherBody } from './widgets/weather.ts';
+import { clearNews, loadNews, newsBody } from './widgets/news.ts';
 import { clearNotes, flushNotes, noteColorClass, notesBody, refreshNotes } from './widgets/notes.ts';
 import { clearCredits, loadCredits, openrouterBody } from './widgets/openrouter.ts';
 import { clearFeedCache, loadFeeds, markAllRead, paintNewsTicker, rssBody, showNewest } from './widgets/rss.ts';
@@ -420,6 +421,8 @@ function body(widget: Widget): HTMLElement {
       return tasksBody(widget);
     case 'weather':
       return weatherBody(widget);
+    case 'news':
+      return newsBody(widget);
   }
 }
 
@@ -482,6 +485,7 @@ function card(widget: Widget): HTMLElement {
   if (widget.type === 'openrouter') tools.push(iconButton('refresh', 'Refresh', () => void loadCredits(widget, true)));
   if (widget.type === 'calendar' && widget.settings.calendars.length) tools.push(iconButton('refresh', 'Refresh', () => void loadCalendar(widget, true)));
   if (widget.type === 'weather' && widget.settings.place) tools.push(iconButton('refresh', 'Refresh', () => void loadWeather(widget, true)));
+  if (widget.type === 'news') tools.push(iconButton('refresh', 'Refresh', () => void loadNews(widget, true)));
   if (widget.type === 'briefing') tools.push(button('Create now', () => void loadBriefing(widget, true), { class: 'briefing-create' }));
   if (ui.editing) {
     tools.push(
@@ -742,6 +746,7 @@ onReset(() => {
   clearCalendars();
   clearTasks();
   clearWeather();
+  clearNews();
   cards.clear();
 });
 setUnauthorizedHandler(showLogin);

@@ -6,7 +6,9 @@ import { change, resetCaches, setState, ui } from './context.ts';
 import { openForm } from './dialogs.ts';
 import type { Field } from './dialogs.ts';
 import type { BriefingWidget } from '../../server/briefing.ts';
+import { NEWS_CATEGORIES, NEWS_LANGUAGES } from '../../server/news-options.ts';
 import type { Category, Widget } from '../../server/schema.ts';
+import { keyField, saveNewsKey } from './widgets/news.ts';
 
 const BACKGROUND_TYPES: Record<string, string> = {
   png: 'image/png',
@@ -216,6 +218,33 @@ const weatherFields = (units = 'metric', days = 5, showIf?: Field['showIf']): Fi
 ];
 const weatherSettings = (v: Record<string, string>) => ({ units: v.w_units, days: Number(v.w_days) });
 
+type NewsSettings = Extract<Widget, { type: 'news' }>['settings'];
+const languageNames = new Intl.DisplayNames(['en'], { type: 'language' });
+
+function newsFields(current: NewsSettings | null, showIf: (v: Record<string, string>) => boolean = () => true): Field[] {
+  const searching = (v: Record<string, string>) => showIf(v) && v.n_mode === 'search';
+  return [
+    { ...keyField(current ? 'Leave empty to keep the saved key.' : 'From your account at newsapi.org. It is kept on the server and not shown again. Leave empty if you entered it for another news widget.'), showIf },
+    { name: 'n_mode', label: 'Show', type: 'select', value: current?.mode ?? 'headlines', options: [['headlines', 'Top headlines (US media)'], ['search', 'Articles about a topic']], showIf },
+    { name: 'n_category', label: 'Section', type: 'select', value: current?.category ?? 'general', options: NEWS_CATEGORIES.map((name) => [name, name[0].toUpperCase() + name.slice(1)]), showIf: (v) => showIf(v) && v.n_mode === 'headlines' },
+    { name: 'n_query', label: 'Topic', value: current?.query, required: true, placeholder: 'ransomware', hint: 'Also possible: "exact words", AND, OR, NOT and brackets.', showIf: searching },
+    { name: 'n_language', label: 'Language', type: 'select', value: current?.language ?? 'en', options: [['', 'All languages'], ...NEWS_LANGUAGES.map((code): [string, string] => [code, languageNames.of(code) ?? code])], showIf: searching },
+    { name: 'n_sort', label: 'Order', type: 'select', value: current?.sort ?? 'publishedAt', options: [['publishedAt', 'Newest first'], ['relevancy', 'Best match first'], ['popularity', 'Popular sources first']], showIf: searching },
+    { name: 'n_max', label: 'Articles', type: 'number', value: current?.max_articles ?? 10, min: 1, max: 50, required: true, showIf },
+    { name: 'n_refresh', label: 'Refresh every (minutes)', type: 'number', value: current?.refresh_minutes ?? 60, min: 15, max: 1440, required: true, hint: 'A free key allows 100 requests a day for all news widgets together.', showIf },
+  ];
+}
+
+const newsSettings = (v: Record<string, string>) => ({
+  mode: v.n_mode,
+  category: v.n_category,
+  query: v.n_mode === 'search' ? v.n_query : '',
+  language: v.n_language,
+  sort: v.n_sort,
+  max_articles: Number(v.n_max),
+  refresh_minutes: Number(v.n_refresh),
+});
+
 /** Settings of a new widget, from the fields of its type. */
 function newSettings(v: Record<string, string>): object {
   switch (v.type) {
@@ -231,6 +260,8 @@ function newSettings(v: Record<string, string>): object {
       return { sort: v.task_sort };
     case 'weather':
       return weatherSettings(v);
+    case 'news':
+      return newsSettings(v);
     default:
       return {};
   }
@@ -257,8 +288,10 @@ export function addWidgetDialog(): void {
       ...calendarFields(14, 10, (v) => v.type === 'calendar'),
       ...taskFields('manual', (v) => v.type === 'tasks'),
       ...weatherFields('metric', 5, (v) => v.type === 'weather'),
+      ...newsFields(null, (v) => v.type === 'news'),
     ],
     onSubmit: async (v) => {
+      if (v.type === 'news') await saveNewsKey(v.news_key); // first: a wrong key keeps the dialog open
       setState(
         await api('POST', '/api/widgets', {
           type: v.type,
@@ -298,8 +331,10 @@ export function editWidgetDialog(widget: Widget): void {
       ...(widget.type === 'calendar' ? calendarFields(widget.settings.days, widget.settings.max_events) : []),
       ...(widget.type === 'tasks' ? taskFields(widget.settings.sort) : []),
       ...(widget.type === 'weather' ? weatherFields(widget.settings.units, widget.settings.days) : []),
+      ...(widget.type === 'news' ? newsFields(widget.settings) : []),
     ],
     onSubmit: async (v) => {
+      if (widget.type === 'news') await saveNewsKey(v.news_key);
       const next = await api(
         'PATCH',
         `/api/widgets/${widget.id}`,
@@ -314,6 +349,7 @@ export function editWidgetDialog(widget: Widget): void {
           ...(widget.type === 'calendar' ? { settings: calendarSettings(v) } : {}),
           ...(widget.type === 'tasks' ? { settings: { sort: v.task_sort } } : {}),
           ...(widget.type === 'weather' ? { settings: weatherSettings(v) } : {}),
+          ...(widget.type === 'news' ? { settings: newsSettings(v) } : {}),
           ...(status ? { settings: { interval_seconds: Number(v.interval_seconds) } } : {}),
         },
         revision,

@@ -17,6 +17,8 @@ import type { CveOptions } from './cve.ts';
 import { HttpError } from './errors.ts';
 import { registerDataRoutes } from './data-routes.ts';
 import { FeedService } from './feeds.ts';
+import { NewsApiService } from './news-api.ts';
+import type { NewsApiOptions } from './news-api.ts';
 import { OPENROUTER_REFRESH_MS, OpenRouterService } from './openrouter.ts';
 import { ReadState, SavedState } from './read-state.ts';
 import { StatusService, addressPolicy } from './status.ts';
@@ -33,6 +35,7 @@ import { registerCheckRoutes } from './routes/checks.ts';
 import type { RouteContext } from './routes/context.ts';
 import { registerFeedRoutes } from './routes/feeds.ts';
 import { registerInsightRoutes } from './routes/insights.ts';
+import { registerNewsRoutes } from './routes/news.ts';
 import { registerNoteRoutes } from './routes/notes.ts';
 import { registerTaskRoutes } from './routes/tasks.ts';
 import { registerWeatherRoutes } from './routes/weather.ts';
@@ -63,6 +66,8 @@ export interface AppOptions {
   calendarSource?: CalendarOptions;
   /** Overrides where the weather comes from, likewise. */
   weatherSource?: WeatherOptions;
+  /** Overrides where NewsAPI is, likewise. */
+  newsSource?: NewsApiOptions;
 }
 
 const PUBLIC_API = new Set(['/api/health', '/api/auth/status', '/api/login', '/api/logout']);
@@ -101,6 +106,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   const calendars = new CalendarService(store.stateDir, () => store.data.settings.http_timeout_seconds * 1000, options.calendarSource);
   const tasks = new TaskStore(store.dir);
   const weather = new WeatherService(() => store.data.settings.http_timeout_seconds * 1000, options.weatherSource);
+  const news = new NewsApiService(store.stateDir, store.cacheDir, () => store.data.settings.http_timeout_seconds * 1000, options.newsSource);
   const app = Fastify({ bodyLimit: 6 * 1024 * 1024, trustProxy: options.trustProxy ?? false });
   const authed = (request: FastifyRequest) => !auth || auth.valid(readCookie(request.headers.cookie, SESSION_COOKIE));
 
@@ -208,6 +214,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     calendars,
     tasks,
     weather,
+    news,
     readState,
     savedState,
     statusService,
@@ -224,6 +231,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   registerCalendarRoutes(context);
   registerTaskRoutes(context);
   registerWeatherRoutes(context);
+  registerNewsRoutes(context);
   registerDataRoutes(app, store, state, readState, savedState, tasks);
 
   // ---- frontend -----------------------------------------------------------

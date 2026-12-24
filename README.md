@@ -228,7 +228,7 @@ categories:
 ```yaml
 widgets:
   - id: news-security
-    type: rss              # bookmarks | rss | search | notes | status | openrouter | briefing | calendar | tasks | weather
+    type: rss              # bookmarks | rss | search | notes | status | openrouter | briefing | calendar | tasks | weather | news
     title: Security news
     category_id: security
     order: 4               # position in the grid
@@ -252,6 +252,7 @@ widgets:
 | `calendar` | `days?` (1 to 90, default 14), `max_events?` (1 to 50, default 10); calendars are [added in the UI](#google-calendar) |
 | `tasks` | `sort?` (`manual`, default, or `due`); the tasks are in `tasks/<widget_id>.json` |
 | `weather` | `place: { name, region?, latitude, longitude }`, `units?` (`metric`, default, or `imperial`), `days?` (1 to 7, default 5) |
+| `news` | `mode?` (`headlines`, default, or `search`), `category?`, `query?`, `language?`, `sort?` (`publishedAt`, `relevancy`, `popularity`), `max_articles?` (default 10), `refresh_minutes?` (15 to 1440, default 60); see [News](#news) |
 | `notes` | none; text is in `notes/<widget_id>.md` |
 
 `data/cache/` holds fetched feeds and CVE details. It is safe to delete. While running, the server removes cache files of
@@ -404,6 +405,20 @@ or a thunderstorm is likely within 12 hours. Times are those of the place. The d
 [Open-Meteo](https://open-meteo.com/), without an account or key; its free service is for non-commercial use. The
 server asks every 15 minutes while the widget is open, and sends only the position of the place, rounded to about a kilometer.
 
+### News
+
+A `news` widget shows articles from [NewsAPI](https://newsapi.org/): the top headlines of a section (US media only), or
+articles about a topic in a language you choose. It needs your own key, which you enter when you add or edit the
+widget. One key serves all news widgets.
+
+The key is kept in `data/state/newsapi.json` on the server. It is not in `widgets.yaml` or the
+[backup zip](#backup-and-restore), never goes to the browser, and is deleted with the last news widget.
+
+**Mind the plan of your key.** NewsAPI's free Developer plan delays articles by 24 hours, allows 100 requests a day, and
+by its [terms](https://newsapi.org/terms) is for development and testing only, not for production, "including
+internally". Regular use needs a paid plan. To save requests, KickPage asks once an hour per widget while the page is
+open, shares answers between widgets with the same settings, and pauses for an hour when the limit is used up.
+
 ## Using it
 
 - **Add RSS feed** (in the settings dialog: top bar **Settings** → toolbar **Settings**): one or many URLs (one per line) and/or an OPML file, into a new or existing widget.
@@ -509,7 +524,7 @@ With Docker, `CONFIG_DIR` is set explicitly, so nothing is copied for you: see [
 - **Data → Export all data** downloads one zip with settings, categories, widgets (feeds and bookmarks),
   notes, tasks, read markers and the custom background image. It does not contain the password, session secret or
   `OPENROUTER_API_KEY` (those are in `.env`), nor the feed cache, nor the secret addresses of
-  [Google calendars](#google-calendar).
+  [Google calendars](#google-calendar) or the [NewsAPI](#news) key.
 - **Data → Import all data…** takes such a zip and **replaces** everything with it. The zip is checked
   completely first (an invalid file changes nothing), and what is there now is saved as
   `data/backups/before-restore-<date>.zip` (the newest 5 are kept). Importing that file undoes the import.

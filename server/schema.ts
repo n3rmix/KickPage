@@ -1,5 +1,6 @@
 /** Zod schemas for every file in ./config. The frontend imports the types only. */
 import { z } from 'zod';
+import { NEWS_CATEGORIES, NEWS_LANGUAGES } from './news-options.ts';
 import { regexProblem } from './regex.ts';
 
 export const ID_PATTERN = /^[a-z0-9][a-z0-9_-]{0,63}$/;
@@ -16,7 +17,7 @@ export function freeColor(used: string[]): (typeof CATEGORY_COLORS)[number] {
   return [...AUTO_COLORS].sort((a, b) => count(a) - count(b))[0];
 }
 
-export const WIDGET_TYPES = ['bookmarks', 'rss', 'search', 'notes', 'status', 'openrouter', 'briefing', 'calendar', 'tasks', 'weather'] as const;
+export const WIDGET_TYPES = ['bookmarks', 'rss', 'search', 'notes', 'status', 'openrouter', 'briefing', 'calendar', 'tasks', 'weather', 'news'] as const;
 export const MAX_CALENDARS = 10;
 export const MAX_CALENDAR_DAYS = 90;
 
@@ -242,6 +243,21 @@ const weatherSettings = z.strictObject({
   days: z.number().int().min(1).max(7).default(5),
 });
 
+/** NewsAPI. The key is in state/newsapi.json. */
+const newsSettings = z
+  .strictObject({
+    /** headlines: top headlines, which NewsAPI offers for the US only. search: articles about `query` from everywhere. */
+    mode: z.enum(['headlines', 'search']).default('headlines'),
+    category: z.enum(NEWS_CATEGORIES).default('general'),
+    query: z.string().trim().max(500).default(''),
+    language: z.union([z.literal(''), z.enum(NEWS_LANGUAGES)]).default('en'),
+    sort: z.enum(['publishedAt', 'relevancy', 'popularity']).default('publishedAt'),
+    max_articles: z.number().int().min(1).max(50).default(10),
+    /** A free key allows 100 requests a day. */
+    refresh_minutes: z.number().int().min(15).max(1440).default(60),
+  })
+  .refine((settings) => settings.mode !== 'search' || settings.query, { message: 'A search needs words to search for', path: ['query'] });
+
 export const widgetSchema = z.discriminatedUnion('type', [
   z.strictObject({ ...widgetBase, type: z.literal('bookmarks'), settings: bookmarksSettings.prefault({}) }),
   z.strictObject({ ...widgetBase, type: z.literal('rss'), settings: rssSettings.prefault({}) }),
@@ -253,6 +269,7 @@ export const widgetSchema = z.discriminatedUnion('type', [
   z.strictObject({ ...widgetBase, type: z.literal('calendar'), settings: calendarSettings.prefault({}) }),
   z.strictObject({ ...widgetBase, type: z.literal('tasks'), settings: taskSettings.prefault({}) }),
   z.strictObject({ ...widgetBase, type: z.literal('weather'), settings: weatherSettings.prefault({}) }),
+  z.strictObject({ ...widgetBase, type: z.literal('news'), settings: newsSettings.prefault({}) }),
 ]);
 
 export const categoriesFileSchema = z.strictObject({ categories: z.array(categorySchema).min(1).max(50) });

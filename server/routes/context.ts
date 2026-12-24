@@ -6,6 +6,7 @@ import type { BriefingService } from '../briefing.ts';
 import type { CalendarService } from '../calendar.ts';
 import type { CveService } from '../cve.ts';
 import type { FeedService } from '../feeds.ts';
+import type { NewsApiService } from '../news-api.ts';
 import type { OpenRouterService } from '../openrouter.ts';
 import type { ReadState, SavedState } from '../read-state.ts';
 import type { StatusService } from '../status.ts';
@@ -26,6 +27,7 @@ export interface RouteContext {
   calendars: CalendarService;
   tasks: TaskStore;
   weather: WeatherService;
+  news: NewsApiService;
   readState: ReadState;
   savedState: SavedState;
   statusService: StatusService;
