@@ -17,6 +17,8 @@ import './styles.css';
 import { bookmarksBody, checkBookmarks } from './widgets/bookmarks.ts';
 import { briefingBody, clearBriefings, loadBriefing } from './widgets/briefing.ts';
 import { calendarBody, clearCalendars, loadCalendar } from './widgets/calendar.ts';
+import { clearTasks, tasksBody } from './widgets/tasks.ts';
+import { clearWeather, loadWeather, weatherBody } from './widgets/weather.ts';
 import { clearNotes, flushNotes, noteColorClass, notesBody, refreshNotes } from './widgets/notes.ts';
 import { clearCredits, loadCredits, openrouterBody } from './widgets/openrouter.ts';
 import { clearFeedCache, loadFeeds, markAllRead, paintNewsTicker, rssBody, showNewest } from './widgets/rss.ts';
@@ -205,7 +207,7 @@ function dataMenu(): void {
     { label: 'Import bookmarks…', hint: 'From a Chrome, Edge, Firefox or Safari export', action: manage.importBookmarksDialog },
     { label: 'Export bookmarks', hint: 'An HTML file any browser can import', href: '/api/export/bookmarks' },
     { label: 'Export feeds (OPML)', hint: 'For use in other feed readers', href: '/api/export/opml' },
-    { label: 'Export all data', hint: 'Settings, feeds, bookmarks, notes and read markers as one zip', href: '/api/backup' },
+    { label: 'Export all data', hint: 'Settings, feeds, bookmarks, notes, tasks and read markers as one zip', href: '/api/backup' },
     { label: 'Import all data…', hint: 'Restore from such a zip; replaces what is here', action: manage.restoreDialog },
     ...(ui.authRequired ? [{ label: 'Log out', action: () => void logout() }] : []),
   ]);
@@ -414,6 +416,10 @@ function body(widget: Widget): HTMLElement {
       return briefingBody(widget);
     case 'calendar':
       return calendarBody(widget);
+    case 'tasks':
+      return tasksBody(widget);
+    case 'weather':
+      return weatherBody(widget);
   }
 }
 
@@ -475,6 +481,7 @@ function card(widget: Widget): HTMLElement {
   if (widget.type === 'status') tools.push(iconButton('refresh', 'Check now', () => void loadStatus(widget, true)));
   if (widget.type === 'openrouter') tools.push(iconButton('refresh', 'Refresh', () => void loadCredits(widget, true)));
   if (widget.type === 'calendar' && widget.settings.calendars.length) tools.push(iconButton('refresh', 'Refresh', () => void loadCalendar(widget, true)));
+  if (widget.type === 'weather' && widget.settings.place) tools.push(iconButton('refresh', 'Refresh', () => void loadWeather(widget, true)));
   if (widget.type === 'briefing') tools.push(button('Create now', () => void loadBriefing(widget, true), { class: 'briefing-create' }));
   if (ui.editing) {
     tools.push(
@@ -622,7 +629,7 @@ function grid(): void {
 
 // ---- render -----------------------------------------------------------------
 let deferred = false;
-const dragging = () => document.body.classList.contains('dragging');
+const dragging = () => document.body.matches('.dragging, .sorting-tasks');
 const typing = () => document.activeElement?.matches('#grid input, #grid textarea, .filter-input') ?? false;
 
 function render(): void {
@@ -733,6 +740,8 @@ onReset(() => {
   clearCredits();
   clearBriefings();
   clearCalendars();
+  clearTasks();
+  clearWeather();
   cards.clear();
 });
 setUnauthorizedHandler(showLogin);

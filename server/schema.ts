@@ -16,7 +16,7 @@ export function freeColor(used: string[]): (typeof CATEGORY_COLORS)[number] {
   return [...AUTO_COLORS].sort((a, b) => count(a) - count(b))[0];
 }
 
-export const WIDGET_TYPES = ['bookmarks', 'rss', 'search', 'notes', 'status', 'openrouter', 'briefing', 'calendar'] as const;
+export const WIDGET_TYPES = ['bookmarks', 'rss', 'search', 'notes', 'status', 'openrouter', 'briefing', 'calendar', 'tasks', 'weather'] as const;
 export const MAX_CALENDARS = 10;
 export const MAX_CALENDAR_DAYS = 90;
 
@@ -227,6 +227,21 @@ const calendarSettings = z.strictObject({
   max_events: z.number().int().min(1).max(50).default(10),
 });
 
+/** The tasks themselves are in tasks/<widget id>.json. */
+const taskSettings = z.strictObject({
+  /** manual: the order you drag them into. due: earliest date first. */
+  sort: z.enum(['manual', 'due']).default('manual'),
+});
+
+const weatherSettings = z.strictObject({
+  place: z
+    .strictObject({ name: z.string().trim().min(1).max(100), region: z.string().max(200).default(''), latitude: z.number().min(-90).max(90), longitude: z.number().min(-180).max(180) })
+    .nullable()
+    .default(null),
+  units: z.enum(['metric', 'imperial']).default('metric'),
+  days: z.number().int().min(1).max(7).default(5),
+});
+
 export const widgetSchema = z.discriminatedUnion('type', [
   z.strictObject({ ...widgetBase, type: z.literal('bookmarks'), settings: bookmarksSettings.prefault({}) }),
   z.strictObject({ ...widgetBase, type: z.literal('rss'), settings: rssSettings.prefault({}) }),
@@ -236,6 +251,8 @@ export const widgetSchema = z.discriminatedUnion('type', [
   z.strictObject({ ...widgetBase, type: z.literal('openrouter'), settings: openrouterSettings.prefault({}) }),
   z.strictObject({ ...widgetBase, type: z.literal('briefing'), settings: briefingSettings.prefault({}) }),
   z.strictObject({ ...widgetBase, type: z.literal('calendar'), settings: calendarSettings.prefault({}) }),
+  z.strictObject({ ...widgetBase, type: z.literal('tasks'), settings: taskSettings.prefault({}) }),
+  z.strictObject({ ...widgetBase, type: z.literal('weather'), settings: weatherSettings.prefault({}) }),
 ]);
 
 export const categoriesFileSchema = z.strictObject({ categories: z.array(categorySchema).min(1).max(50) });

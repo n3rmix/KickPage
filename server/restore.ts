@@ -5,6 +5,8 @@ import { HttpError } from './errors.ts';
 import { ConfigError, ID_PATTERN, validateBundle } from './schema.ts';
 import type { ConfigBundle } from './schema.ts';
 import type { ReadData, SavedData, SavedEntry } from './read-state.ts';
+import { parseTasks } from './tasks.ts';
+import type { Task } from './tasks.ts';
 import { ZipError, readZip } from './zip.ts';
 
 export const MAX_BACKUP_BYTES = 25 * 1024 * 1024;
@@ -15,6 +17,8 @@ export interface ParsedBackup {
   raw: { settings: unknown; categories: unknown; widgets: unknown };
   bundle: ConfigBundle;
   notes: Map<string, string>;
+  /** Tasks by widget. */
+  tasks: Map<string, Task[]>;
   /** null when the backup has no read markers. */
   read: ReadData | null;
   /** null when the backup has no saved articles. */
@@ -104,6 +108,17 @@ export function parseBackup(zip: Buffer): ParsedBackup {
     notes.set(match[1], text);
   }
 
+  const tasks = new Map<string, Task[]>();
+  for (const name of files.keys()) {
+    const match = name.startsWith(`${prefix}tasks/`) && /^tasks\/([^/]+)\.json$/.exec(name.slice(prefix.length));
+    if (!match || !ID_PATTERN.test(match[1])) continue;
+    try {
+      tasks.set(match[1], parseTasks(take(`tasks/${match[1]}.json`)!.toString('utf8')));
+    } catch (error) {
+      throw new ConfigError([`tasks/${match[1]}.json: ${(error as Error).message}`]);
+    }
+  }
+
   let read: ReadData | null = null;
   const readFile = take('state/read.json');
   if (readFile) {
@@ -143,5 +158,5 @@ export function parseBackup(zip: Buffer): ParsedBackup {
   }
 
   const ignored = [...files.keys()].filter((name) => !used.has(name)).slice(0, 20);
-  return { raw, bundle, notes, read, saved, backgrounds, ignored };
+  return { raw, bundle, notes, tasks, read, saved, backgrounds, ignored };
 }

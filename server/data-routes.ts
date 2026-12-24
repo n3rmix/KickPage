@@ -12,6 +12,7 @@ import { byOrder, findWidget, nextOrder, parseBody, widgetId } from './helpers.t
 import type { ReadState, SavedState } from './read-state.ts';
 import { MAX_BACKUP_BYTES, parseBackup } from './restore.ts';
 import type { ConfigStore } from './store.ts';
+import type { TaskStore } from './tasks.ts';
 import { createZip } from './zip.ts';
 import type { ZipEntry } from './zip.ts';
 
@@ -39,7 +40,7 @@ async function filesIn(dir: string, extension: string): Promise<string[]> {
   return names.filter((n) => n.endsWith(extension) && !n.startsWith('.')).sort();
 }
 
-/** Everything that is yours: the three YAML files, notes and read state. Not the disposable cache. */
+/** Everything that is yours: the three YAML files, notes, tasks and read state. Not the disposable cache. */
 async function buildBackup(store: ConfigStore): Promise<Buffer> {
   const entries: ZipEntry[] = [];
   const add = async (name: string, path: string) => {
@@ -48,6 +49,7 @@ async function buildBackup(store: ConfigStore): Promise<Buffer> {
   };
   for (const file of ['config.yaml', 'categories.yaml', 'widgets.yaml']) await add(file, join(store.dir, file));
   for (const file of await filesIn(store.notesDir, '.md')) await add(`notes/${file}`, join(store.notesDir, file));
+  for (const file of await filesIn(join(store.dir, 'tasks'), '.json')) await add(`tasks/${file}`, join(store.dir, 'tasks', file));
   for (const file of ['read.json', 'saved.json']) await add(`state/${file}`, join(store.stateDir, file));
   for (const file of await filesIn(store.backgroundDir, '')) await add(`background/${file}`, join(store.backgroundDir, file));
   return createZip(entries);
@@ -66,7 +68,7 @@ async function saveSafetyCopy(store: ConfigStore): Promise<string> {
   return name;
 }
 
-export function registerDataRoutes(app: FastifyInstance, store: ConfigStore, state: () => object, readState: ReadState, savedState: SavedState): void {
+export function registerDataRoutes(app: FastifyInstance, store: ConfigStore, state: () => object, readState: ReadState, savedState: SavedState, tasks: TaskStore): void {
   app.post('/api/bookmarks/import', async (request) => {
     const body = parseBody(importSchema, request.body);
     await store.refresh();
@@ -163,12 +165,13 @@ export function registerDataRoutes(app: FastifyInstance, store: ConfigStore, sta
   // The zip is sent as the raw request body (not JSON), so it is limited separately from other requests.
   app.addContentTypeParser('application/zip', { parseAs: 'buffer', bodyLimit: MAX_BACKUP_BYTES }, (_request, body, done) => done(null, body));
 
-  /** Replaces all settings, categories, widgets (feeds and bookmarks), notes and read markers. */
+  /** Replaces all settings, categories, widgets (feeds and bookmarks), notes, tasks and read markers. */
   app.post('/api/restore', { bodyLimit: MAX_BACKUP_BYTES }, async (request) => {
     if (!Buffer.isBuffer(request.body) || !request.body.length) throw new HttpError(400, 'Send the backup zip as the request body.');
     const backup = parseBackup(request.body); // validates everything first; nothing is written if it fails
     const safetyCopy = await saveSafetyCopy(store);
     await store.replaceAll(backup.raw, backup.notes);
+    await tasks.replace(backup.tasks);
     await readState.replace(backup.read);
     await savedState.replace(backup.saved);
     await replaceBackground(store, backup.backgrounds);
@@ -181,6 +184,7 @@ export function registerDataRoutes(app: FastifyInstance, store: ConfigStore, sta
         feeds: widgets.reduce((n, w) => n + (w.type === 'rss' ? w.settings.feeds.length : 0), 0),
         links: widgets.reduce((n, w) => n + (w.type === 'bookmarks' ? w.settings.links.length : 0), 0),
         notes: backup.notes.size,
+        tasks: [...backup.tasks.values()].reduce((n, list) => n + list.length, 0),
         ignored: backup.ignored,
         safety_copy: `backups/${safetyCopy}`,
       },

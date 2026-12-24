@@ -1,6 +1,7 @@
 import type { Feed, Rule, Widget } from '../../../server/schema.ts';
 import { api } from '../api.ts';
 import { addToNoteDialog } from '../article-note.ts';
+import { addToTasksDialog } from '../article-task.ts';
 import { change, setState, ui, undoable } from '../context.ts';
 import { openForm } from '../dialogs.ts';
 import { openRuleForm, ruleText } from '../rule-form.ts';
@@ -222,6 +223,7 @@ function openPreview(widget: RssWidget, item: Item): void {
       { class: 'mt-auto flex flex-wrap gap-2' },
       item.link && h('a', { class: 'btn btn-primary', href: item.link, target: '_blank', rel: 'noopener noreferrer' }, 'Open original ↗'),
       button('Add to note', () => addToNoteDialog(item, widget.category_id)),
+      button('Add to tasks', () => addToTasksDialog(item, widget.category_id)),
     ),
   );
   document.addEventListener('keydown', onKey);

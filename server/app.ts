@@ -23,6 +23,9 @@ import { StatusService, addressPolicy } from './status.ts';
 import { byOrder, parseBody, revisionOf } from './helpers.ts';
 import { ConfigError, settingsSchema } from './schema.ts';
 import { ConfigStore } from './store.ts';
+import { TaskStore } from './tasks.ts';
+import { WeatherService } from './weather.ts';
+import type { WeatherOptions } from './weather.ts';
 import { registerBackgroundRoutes } from './routes/background.ts';
 import { registerCalendarRoutes } from './routes/calendars.ts';
 import { registerCategoryRoutes } from './routes/categories.ts';
@@ -31,6 +34,8 @@ import type { RouteContext } from './routes/context.ts';
 import { registerFeedRoutes } from './routes/feeds.ts';
 import { registerInsightRoutes } from './routes/insights.ts';
 import { registerNoteRoutes } from './routes/notes.ts';
+import { registerTaskRoutes } from './routes/tasks.ts';
+import { registerWeatherRoutes } from './routes/weather.ts';
 import { registerWidgetRoutes } from './routes/widgets.ts';
 
 export interface AppOptions {
@@ -56,6 +61,8 @@ export interface AppOptions {
   cveSources?: CveOptions;
   /** Overrides where calendars come from. Tests point this at a local server. */
   calendarSource?: CalendarOptions;
+  /** Overrides where the weather comes from, likewise. */
+  weatherSource?: WeatherOptions;
 }
 
 const PUBLIC_API = new Set(['/api/health', '/api/auth/status', '/api/login', '/api/logout']);
@@ -92,6 +99,8 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   const articles = new ArticleService(store, feeds, readState, savedState);
   const briefings = new BriefingService(store, articles, cves, openRouter);
   const calendars = new CalendarService(store.stateDir, () => store.data.settings.http_timeout_seconds * 1000, options.calendarSource);
+  const tasks = new TaskStore(store.dir);
+  const weather = new WeatherService(() => store.data.settings.http_timeout_seconds * 1000, options.weatherSource);
   const app = Fastify({ bodyLimit: 6 * 1024 * 1024, trustProxy: options.trustProxy ?? false });
   const authed = (request: FastifyRequest) => !auth || auth.valid(readCookie(request.headers.cookie, SESSION_COOKIE));
 
@@ -197,6 +206,8 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     cves,
     briefings,
     calendars,
+    tasks,
+    weather,
     readState,
     savedState,
     statusService,
@@ -211,7 +222,9 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   registerNoteRoutes(context);
   registerInsightRoutes(context);
   registerCalendarRoutes(context);
-  registerDataRoutes(app, store, state, readState, savedState);
+  registerTaskRoutes(context);
+  registerWeatherRoutes(context);
+  registerDataRoutes(app, store, state, readState, savedState, tasks);
 
   // ---- frontend -----------------------------------------------------------
   if (options.staticDir && existsSync(join(options.staticDir, 'index.html'))) {

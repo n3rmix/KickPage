@@ -228,7 +228,7 @@ categories:
 ```yaml
 widgets:
   - id: news-security
-    type: rss              # bookmarks | rss | search | notes | status | openrouter | briefing | calendar
+    type: rss              # bookmarks | rss | search | notes | status | openrouter | briefing | calendar | tasks | weather
     title: Security news
     category_id: security
     order: 4               # position in the grid
@@ -250,6 +250,8 @@ widgets:
 | `openrouter` | none; the API key is `OPENROUTER_API_KEY` in `.env` |
 | `briefing` | `automatic?`, `time?`, `time_zone?`, `from_category?`, `model?`, `stories?` (1 to 10), `language?`, `daily_budget_usd?` (see [AI briefing](#ai-briefing)) |
 | `calendar` | `days?` (1 to 90, default 14), `max_events?` (1 to 50, default 10); calendars are [added in the UI](#google-calendar) |
+| `tasks` | `sort?` (`manual`, default, or `due`); the tasks are in `tasks/<widget_id>.json` |
+| `weather` | `place: { name, region?, latitude, longitude }`, `units?` (`metric`, default, or `imperial`), `days?` (1 to 7, default 5) |
 | `notes` | none; text is in `notes/<widget_id>.md` |
 
 `data/cache/` holds fetched feeds and CVE details. It is safe to delete. While running, the server removes cache files of
@@ -386,6 +388,22 @@ The server asks Google every 10 minutes while the widget is open, and keeps even
 at once (at most every 5 seconds). Times are shown in the time zone of your browser. An event that is in several of
 the calendars is listed once.
 
+### Tasks
+
+A `tasks` widget is a to-do list. Type a task, optionally pick a due date, and press Enter. The pencil adds a link or
+a **repeat** (every day, Monday to Friday, week, month or year): finishing such a task moves it to its next date after
+today. Drag the dots to reorder, or focus them and press the arrow keys; **Edit** can sort by due date instead.
+Finishing and deleting can be undone for a few seconds. **Add to tasks** in the preview of an article makes a task that links to it.
+
+Each list is a file in `data/tasks/`, which is part of the [backup](#backup-and-restore) and stays when you delete the widget.
+
+### Weather
+
+A `weather` widget shows the weather now, the next 8 hours and up to 7 days for one place, and warns when rain, snow
+or a thunderstorm is likely within 12 hours. Times are those of the place. The data comes from
+[Open-Meteo](https://open-meteo.com/), without an account or key; its free service is for non-commercial use. The
+server asks every 15 minutes while the widget is open, and sends only the position of the place, rounded to about a kilometer.
+
 ## Using it
 
 - **Add RSS feed** (in the settings dialog: top bar **Settings** → toolbar **Settings**): one or many URLs (one per line) and/or an OPML file, into a new or existing widget.
@@ -456,7 +474,7 @@ another image to replace it, or tick the remove box and save.
 
 ## Your data
 
-Everything you create (settings, categories, widgets with their feeds and bookmarks, notes, read markers)
+Everything you create (settings, categories, widgets with their feeds and bookmarks, notes, tasks, read markers)
 lives in one folder, **`./data`** (or wherever `CONFIG_DIR` points). It is listed in `.gitignore`, so
 `git pull` and rebuilds can never overwrite it and it never causes merge conflicts. The code ships a
 starter configuration in `config.example/`; on the first start it is copied into an empty data folder.
@@ -466,6 +484,7 @@ That folder is the only thing to back up or move to another machine:
 data/
   config.yaml  categories.yaml  widgets.yaml   settings, categories, widgets (feeds, bookmarks, search routes, checks)
   notes/<widget id>.md                         your notes
+  tasks/<widget id>.json                       your tasks
   state/read.json                              which articles you have read
   state/saved.json                             articles you have saved
   background/                                  your uploaded background image
@@ -488,7 +507,7 @@ With Docker, `CONFIG_DIR` is set explicitly, so nothing is copied for you: see [
 ## Backup and restore
 
 - **Data → Export all data** downloads one zip with settings, categories, widgets (feeds and bookmarks),
-  notes, read markers and the custom background image. It does not contain the password, session secret or
+  notes, tasks, read markers and the custom background image. It does not contain the password, session secret or
   `OPENROUTER_API_KEY` (those are in `.env`), nor the feed cache, nor the secret addresses of
   [Google calendars](#google-calendar).
 - **Data → Import all data…** takes such a zip and **replaces** everything with it. The zip is checked

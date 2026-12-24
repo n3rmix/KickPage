@@ -14,6 +14,8 @@ const PATHS = {
   more: 'M5 12h.01M12 12h.01M19 12h.01',
   sidebar: 'M4 5h16v14H4zM9.500 5v14',
   search: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14M16 16l5 5',
+  grip: 'M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01',
+  check: 'M5 12.500l4.500 4.500L19 7.500',
 } as const;
 
 export function icon(name: keyof typeof PATHS): SVGSVGElement {

@@ -10,6 +10,8 @@ import type { OpenRouterService } from '../openrouter.ts';
 import type { ReadState, SavedState } from '../read-state.ts';
 import type { StatusService } from '../status.ts';
 import type { ConfigStore } from '../store.ts';
+import type { TaskStore } from '../tasks.ts';
+import type { WeatherService } from '../weather.ts';
 
 export interface RouteContext {
   app: FastifyInstance;
@@ -22,6 +24,8 @@ export interface RouteContext {
   cves: CveService;
   briefings: BriefingService;
   calendars: CalendarService;
+  tasks: TaskStore;
+  weather: WeatherService;
   readState: ReadState;
   savedState: SavedState;
   statusService: StatusService;

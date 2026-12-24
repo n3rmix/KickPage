@@ -3,7 +3,7 @@ import { button, h } from './dom.ts';
 export interface Field {
   name: string;
   label: string;
-  type?: 'text' | 'url' | 'number' | 'textarea' | 'select' | 'checkbox' | 'file' | 'time';
+  type?: 'text' | 'url' | 'number' | 'textarea' | 'select' | 'checkbox' | 'file' | 'time' | 'date';
   value?: string | number | boolean;
   options?: [value: string, label: string][];
   required?: boolean;

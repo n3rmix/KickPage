@@ -136,7 +136,7 @@ export function importBookmarksDialog(): void {
 }
 
 interface RestoreResult extends AppState {
-  summary: { categories: number; widgets: number; feeds: number; links: number; notes: number; ignored: string[]; safety_copy: string };
+  summary: { categories: number; widgets: number; feeds: number; links: number; notes: number; tasks: number; ignored: string[]; safety_copy: string };
 }
 
 export function restoreDialog(): void {
@@ -144,7 +144,7 @@ export function restoreDialog(): void {
     title: 'Import all data',
     submitLabel: 'Replace everything',
     message:
-      'Replaces ALL settings, categories, widgets, feeds, bookmarks, notes and read markers with the contents of a backup ' +
+      'Replaces ALL settings, categories, widgets, feeds, bookmarks, notes, tasks and read markers with the contents of a backup ' +
       '(the zip from Data → Export all data). What is here now is saved first, in the backups folder of your data directory.',
     fields: [{ name: 'zip', label: 'Backup file (.zip)', type: 'file', accept: '.zip,application/zip', binary: true, maxBytes: 25_000_000, required: true }],
     onSubmit: async (_values, files) => {
@@ -157,7 +157,7 @@ export function restoreDialog(): void {
       openForm({
         title: 'Backup imported',
         message: [
-          `${summary.widgets} widgets in ${summary.categories} categories, ${summary.feeds} feeds, ${summary.links} bookmarks, ${summary.notes} notes.`,
+          `${summary.widgets} widgets in ${summary.categories} categories, ${summary.feeds} feeds, ${summary.links} bookmarks, ${summary.notes} notes, ${summary.tasks} tasks.`,
           `The previous data was saved as ${summary.safety_copy}.`,
           summary.ignored.length && `Not used: ${summary.ignored.join(', ')}`,
         ]
@@ -206,6 +206,36 @@ const calendarFields = (days = 14, max = 10, showIf?: Field['showIf']): Field[] 
 ];
 const calendarSettings = (v: Record<string, string>) => ({ days: Number(v.cal_days), max_events: Number(v.cal_max) });
 
+const taskFields = (sort = 'manual', showIf?: Field['showIf']): Field[] => [
+  { name: 'task_sort', label: 'Order', type: 'select', value: sort, options: [['manual', 'My own order (drag)'], ['due', 'By due date']], showIf },
+];
+
+const weatherFields = (units = 'metric', days = 5, showIf?: Field['showIf']): Field[] => [
+  { name: 'w_units', label: 'Units', type: 'select', value: units, options: [['metric', '°C, km/h'], ['imperial', '°F, mph']], showIf },
+  { name: 'w_days', label: 'Days', type: 'number', value: days, min: 1, max: 7, required: true, showIf },
+];
+const weatherSettings = (v: Record<string, string>) => ({ units: v.w_units, days: Number(v.w_days) });
+
+/** Settings of a new widget, from the fields of its type. */
+function newSettings(v: Record<string, string>): object {
+  switch (v.type) {
+    case 'search':
+      return { url_template: v.url_template };
+    case 'briefing':
+      return briefingSettings(v);
+    case 'bookmarks':
+      return { layout: v.layout };
+    case 'calendar':
+      return calendarSettings(v);
+    case 'tasks':
+      return { sort: v.task_sort };
+    case 'weather':
+      return weatherSettings(v);
+    default:
+      return {};
+  }
+}
+
 export function addWidgetDialog(): void {
   openForm({
     title: 'Add widget',
@@ -225,6 +255,8 @@ export function addWidgetDialog(): void {
       { ...layoutField('list'), showIf: (v) => v.type === 'bookmarks' },
       ...briefingFields(null, (v) => v.type === 'briefing'),
       ...calendarFields(14, 10, (v) => v.type === 'calendar'),
+      ...taskFields('manual', (v) => v.type === 'tasks'),
+      ...weatherFields('metric', 5, (v) => v.type === 'weather'),
     ],
     onSubmit: async (v) => {
       setState(
@@ -233,7 +265,7 @@ export function addWidgetDialog(): void {
           title: v.title,
           category_id: v.category_id,
           span: Number(v.span || 1),
-          settings: v.type === 'search' ? { url_template: v.url_template } : v.type === 'briefing' ? briefingSettings(v) : v.type === 'bookmarks' ? { layout: v.layout } : v.type === 'calendar' ? calendarSettings(v) : {},
+          settings: newSettings(v),
         }),
       );
     },
@@ -264,6 +296,8 @@ export function editWidgetDialog(widget: Widget): void {
       ...(rss ? [{ name: 'group_stories', label: 'Group the same story from different feeds', type: 'checkbox' as const, value: rss.group_stories }] : []),
       ...(widget.type === 'briefing' ? briefingFields(widget.settings) : []),
       ...(widget.type === 'calendar' ? calendarFields(widget.settings.days, widget.settings.max_events) : []),
+      ...(widget.type === 'tasks' ? taskFields(widget.settings.sort) : []),
+      ...(widget.type === 'weather' ? weatherFields(widget.settings.units, widget.settings.days) : []),
     ],
     onSubmit: async (v) => {
       const next = await api(
@@ -278,6 +312,8 @@ export function editWidgetDialog(widget: Widget): void {
           ...(rss ? { settings: { hide_read: v.hide_read === 'true', group_stories: v.group_stories === 'true' } } : {}),
           ...(widget.type === 'briefing' ? { settings: briefingSettings(v) } : {}),
           ...(widget.type === 'calendar' ? { settings: calendarSettings(v) } : {}),
+          ...(widget.type === 'tasks' ? { settings: { sort: v.task_sort } } : {}),
+          ...(widget.type === 'weather' ? { settings: weatherSettings(v) } : {}),
           ...(status ? { settings: { interval_seconds: Number(v.interval_seconds) } } : {}),
         },
         revision,
@@ -290,7 +326,7 @@ export function editWidgetDialog(widget: Widget): void {
 export function deleteWidgetDialog(widget: Widget): void {
   openForm({
     title: `Delete “${widget.title}”?`,
-    message: widget.type === 'notes' ? 'The note file stays in the notes folder of your data directory.' : 'This removes the widget and its entries.',
+    message: widget.type === 'notes' ? 'The note file stays in the notes folder of your data directory.' : widget.type === 'tasks' ? 'The file with its tasks stays in the tasks folder of your data directory.' : 'This removes the widget and its entries.',
     submitLabel: 'Delete',
     onSubmit: () => change('DELETE', `/api/widgets/${widget.id}`, undefined, ui.data.revision),
   });
