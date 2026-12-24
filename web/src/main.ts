@@ -43,7 +43,7 @@ function applyTheme(settings: Settings): void {
   root.scanlines = String(settings.scanlines);
   document.title = settings.title;
   // Light themes can show their own image; without one they use the main image.
-  const lightTheme = settings.theme === 'light' || (settings.theme === 'system' && matchMedia('(prefers-color-scheme: light)').matches);
+  const lightTheme = ['light', 'paper'].includes(settings.theme) || (settings.theme === 'system' && matchMedia('(prefers-color-scheme: light)').matches);
   const lightImage = lightTheme && settings.background_image_light ? settings.background_image_light : '';
   const backgroundName = lightImage || settings.background_image;
   const hasBackground = Boolean(backgroundName);

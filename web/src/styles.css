@@ -68,6 +68,56 @@
   --ember-mono: 'Share Tech Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
   --ember-ease: cubic-bezier(0.22, 1, 0.36, 1);
 }
+/* Midnight blue with a teal and violet glow at the top. */
+[data-theme='aurora'] {
+  color-scheme: dark;
+  --bg: #071019;
+  --surface: #0e1b27;
+  --surface-2: #16293a;
+  --border: #21394c;
+  --text: #e6f1f5;
+  --muted: #93abb9;
+  --accent: #5eead4;
+  --on-accent: #04211d;
+  --danger: #ff8a8f;
+  --ok: #6ee7a0;
+  --radius: 16px;
+  --font: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+}
+/* A newspaper: cream paper, dark ink, serif headlines. */
+[data-theme='paper'] {
+  color-scheme: light;
+  --bg: #f3ecdf;
+  --surface: #fbf7ee;
+  --surface-2: #ebe2d0;
+  --border: #d8ccb5;
+  --text: #2a231a;
+  --muted: #665a48;
+  --accent: #9a2f1f;
+  --on-accent: #fff8ee;
+  --danger: #a3241a;
+  --ok: #3f6b2f;
+  --radius: 4px;
+  --font: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --serif: 'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, 'Liberation Serif', serif;
+}
+/* Deep purple, pink and light blue, as in the 1980s. */
+[data-theme='neon'] {
+  color-scheme: dark;
+  --bg: #120a24;
+  --surface: #1b1034;
+  --surface-2: #2a1a4d;
+  --border: #43296f;
+  --text: #f4ecff;
+  --muted: #b5a3d6;
+  --accent: #ff6ac8;
+  --on-accent: #2a0620;
+  --danger: #ff7a85;
+  --ok: #4df0d0;
+  --radius: 10px;
+  --font: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --neon-blue: #7ce8ff;
+}
 [data-accent='green'] { --phosphor: #33ff66; }
 [data-accent='amber'] { --phosphor: #ffb000; }
 [data-accent='cyan'] { --phosphor: #33e0ff; }
@@ -449,6 +499,46 @@
 [data-theme='ember'] .markdown code,
 [data-theme='ember'] .markdown pre { background: rgba(255, 236, 224, 0.06); }
 
+/* ---- aurora ---------------------------------------------------------------- */
+[data-theme='aurora'] body {
+  background:
+    radial-gradient(60rem 26rem at 12% -6rem, rgba(45, 212, 191, 0.3), transparent 65%),
+    radial-gradient(56rem 28rem at 60% -10rem, rgba(99, 102, 241, 0.34), transparent 65%),
+    radial-gradient(44rem 26rem at 100% 0, rgba(192, 132, 252, 0.22), transparent 65%),
+    var(--bg);
+  background-attachment: fixed;
+}
+[data-theme='aurora'] .topbar { background: rgba(7, 16, 25, 0.72); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); }
+[data-theme='aurora'] .app-title { background: linear-gradient(90deg, #5eead4, #93a5ff, #d8a6ff); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; }
+[data-theme='aurora'] .widget { background: color-mix(in srgb, var(--surface) 82%, transparent); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 20px 40px -28px #000; }
+[data-theme='aurora'] .widget-bare { background: none; box-shadow: none; }
+
+/* ---- paper ------------------------------------------------------------------ */
+[data-theme='paper'] :is(.app-title, .widget-title, .article-title, .briefing-headline, .dialog-title, .note-result-title, .markdown :is(h1, h2, h3)) { font-family: var(--serif); }
+[data-theme='paper'] .app-title { font-size: 1.5rem; line-height: 1.2; letter-spacing: -0.01em; }
+[data-theme='paper'] :is(.widget-title, .dialog-title) { font-size: 1.12rem; font-weight: 700; }
+[data-theme='paper'] :is(.article-title, .briefing-headline) { font-size: 1.02rem; line-height: 1.28; }
+[data-theme='paper'] .article:not(.read) .article-title { font-weight: 700; }
+html[data-theme='paper']:not(.compact) .article.lead:not(.read) .article-title { font-size: 1.32rem; line-height: 1.18; }
+@media (max-width: 699px) { :is([data-theme='paper'], [data-theme='neon']) .app-title { font-size: 1.1rem; letter-spacing: -0.02em; } }
+[data-theme='paper'] .topbar { border-bottom: 3px double var(--text); }
+[data-theme='paper'] .widget:not(.widget-bare) { box-shadow: 0 1px 2px rgba(80, 60, 30, 0.1); }
+
+/* ---- neon ------------------------------------------------------------------- */
+[data-theme='neon'] body {
+  background:
+    linear-gradient(rgba(255, 106, 200, 0.09) 1px, transparent 1px) 0 0 / 48px 48px,
+    linear-gradient(90deg, rgba(255, 106, 200, 0.09) 1px, transparent 1px) 0 0 / 48px 48px,
+    linear-gradient(180deg, var(--bg) 0, #24103f 55%, #4a1650 100%);
+  background-attachment: fixed;
+}
+[data-theme='neon'] .topbar { border-bottom-color: var(--accent); box-shadow: 0 0 22px -4px rgba(255, 106, 200, 0.55); }
+/* The padding gives the glow room; the title cuts off what does not fit. */
+[data-theme='neon'] .app-title { margin: -0.5rem -0.4rem -0.5rem -0.7rem; padding: 0.5rem 0.4rem 0.5rem 0.7rem; color: #fff; font-style: italic; text-shadow: 0 0 12px var(--accent), 0 0 3px var(--accent); }
+[data-theme='neon'] .widget:not(.widget-bare) { box-shadow: 0 0 26px -12px rgba(86, 227, 255, 0.55); }
+[data-theme='neon'] .widget-title { color: var(--neon-blue); }
+[data-theme='neon'] .unread-chip { border-color: var(--neon-blue); color: var(--neon-blue); }
+
 /* ---- retro terminal ------------------------------------------------------- */
 /* Brackets and prompts are decoration: the empty alt text keeps them out of screen readers. */
 [data-theme='retro-terminal'] {
@@ -580,10 +670,14 @@ html.theme-fade .input {
 
 html.compact .board-layout { --gap: 0.6rem; }
 html.compact .article.lead .article-title { font-size: 0.9rem; }
+html.compact[data-theme='paper'] .article .article-title { font-size: 0.98rem; }
+html.compact .widget-bare .widget-body { padding: 0; }
+html.compact .sidebar #sidebar-toggle { top: calc(var(--gap) + 0.45rem); right: 0.4rem; }
+html.compact .sidebar #sidebar-toggle:not([hidden]) + .widget .widget-header { padding-right: 2.4rem; }
 html.compact .widget-header { padding: 0.35rem 0.6rem; }
 html.compact .widget-body { padding: 0.35rem 0.6rem 0.5rem; }
 html.compact .bookmark { padding: 0.12rem 0.35rem; }
-html.compact .article { padding: 0.25rem 0; }
+html.compact .article { padding-block: 0.25rem; }
 html.compact .snippet { display: none; }
 
 /* ---- status health board ---------------------------------------------------- */
@@ -649,8 +743,9 @@ html.compact .status-summary-bar { display: none; }
 html.compact .status-board { grid-template-columns: 1fr; gap: 0.25rem; }
 html.compact .status-tile { flex-direction: row; align-items: center; justify-content: space-between; gap: 0.5rem; padding: 0.22rem 0.5rem; }
 html.compact .status-tile-head { flex: 1; gap: 0.45rem; min-width: 0; }
-html.compact .status-ring { width: 1.55rem; height: 1.55rem; border-width: 2px; font-size: 0; }
+html.compact .status-ring { width: 1.55rem; height: 1.55rem; border-width: 2px; align-content: center; font-size: 0; line-height: 0; }
 html.compact .status-ring::after { content: ''; width: 0.45rem; height: 0.45rem; border-radius: 999px; background: currentColor; }
+html.compact .sidebar.minimized .status-ring::after { content: none; }
 html.compact .status-tile-target,
 html.compact .status-tile-ms,
 html.compact .status-tile-uptime-label,
@@ -744,8 +839,8 @@ html.compact .news-ticker { margin-top: 0.5rem; padding-block: 0.25rem; }
   transform: scale(var(--background-scale, 1));
 }
 html:not(.has-background) #bg-layer { display: none; }
-/* The Ember page glow would cover the picture, so the layer replaces it. */
-html.has-background[data-theme='ember'] body { background: none; }
+/* The page backgrounds of these themes would cover the picture, so the layer replaces them. */
+html.has-background:is([data-theme='ember'], [data-theme='aurora'], [data-theme='neon']) body { background: none; }
 /* Card opacity: 100 keeps cards solid; lower values let the picture show through. */
 html.has-background .widget-bare { background: none !important; }
 html.has-background .widget { background: color-mix(in srgb, var(--surface) var(--card-opacity, 100%), transparent); }

@@ -127,7 +127,7 @@ describe('API', () => {
 
   it('answers 409 to a stale edit and 400 to invalid values', async () => {
     assert.equal((await call('PATCH', '/api/categories/home', { name: 'H' }, { 'x-revision': 'stale' })).status, 409);
-    assert.equal((await call('PATCH', '/api/settings', { theme: 'neon' })).status, 400);
+    assert.equal((await call('PATCH', '/api/settings', { theme: 'no-such-theme' })).status, 400);
     assert.equal((await call('GET', '/api/notes/..%2F..%2Fetc')).status, 404);
   });
 });

@@ -57,7 +57,7 @@ describe('config validation', () => {
   });
 
   const invalid: [string, ReturnType<typeof bundle>, RegExp][] = [
-    ['unknown theme', bundle([], { theme: 'neon' }), /theme/],
+    ['unknown theme', bundle([], { theme: 'no-such-theme' }), /theme/],
     ['misspelled key', bundle([], { thme: 'dark' }), /thme/],
     ['unknown category', bundle([{ ...widget, category_id: 'nope' }]), /unknown category/],
     ['duplicate widget id', bundle([widget, widget]), /duplicate widget id/],
@@ -168,7 +168,7 @@ describe('config store', () => {
 
   it('fails to start on an invalid file', async () => {
     const dir = await temp();
-    await writeFile(join(dir, 'config.yaml'), 'theme: neon\n');
+    await writeFile(join(dir, 'config.yaml'), 'theme: no-such-theme\n');
     await assert.rejects(new ConfigStore(dir).init(), ConfigError);
   });
 });

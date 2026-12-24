@@ -1,6 +1,6 @@
 # Global settings.
 title: KickPage
-theme: dark                # dark | light | system | ember | retro-terminal
+theme: dark                # dark | light | system | ember | aurora | paper | neon | retro-terminal
 terminal_accent: green     # green | amber | cyan (retro-terminal only)
 scanlines: true
 show_favicons: true

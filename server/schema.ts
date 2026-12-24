@@ -4,7 +4,7 @@ import { regexProblem } from './regex.ts';
 
 export const ID_PATTERN = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 export const ALL_CATEGORY = 'all';
-export const THEMES = ['dark', 'light', 'system', 'ember', 'retro-terminal'] as const;
+export const THEMES = ['dark', 'light', 'system', 'ember', 'aurora', 'paper', 'neon', 'retro-terminal'] as const;
 export const ACCENTS = ['green', 'amber', 'cyan'] as const;
 export const CATEGORY_COLORS = ['orange', 'amber', 'green', 'blue', 'purple', 'pink', 'red', 'gray'] as const;
 /** The order in which categories get a color of their own. */

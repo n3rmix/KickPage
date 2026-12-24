@@ -201,7 +201,7 @@ IDs use lowercase letters, digits, `-` and `_`.
 | Key | Default | Values |
 | --- | --- | --- |
 | `title` | `KickPage` | text |
-| `theme` | `dark` | `dark`, `light`, `system`, `ember`, `retro-terminal` |
+| `theme` | `dark` | `dark`, `light`, `system`, `ember`, `aurora`, `paper`, `neon`, `retro-terminal` |
 | `terminal_accent` | `green` | `green`, `amber`, `cyan` |
 | `scanlines` | `true` | CRT overlay in the terminal theme |
 | `show_favicons` | `true` | boolean |
@@ -414,7 +414,10 @@ every 5 seconds). Old `interval_minutes` values in `widgets.yaml` are ignored.
 
 Pick one in the `⋯` menu, or press `t` to switch the retro terminal theme on and off. The choice is saved to
 `config.yaml`. Choose **Ember** for a warm dark look: near-black cards, cream ink, an orange accent, a
-floating glass header and a faint hairline grid behind the page. The terminal theme uses JetBrains Mono
+floating glass header and a faint hairline grid behind the page. **Aurora** is its cool counterpart: midnight
+blue with a soft teal and violet glow. **Paper** is a warm light look like a newspaper: cream paper, brick red
+and serif headlines in a font of your device. **Neon** is deep purple with a glowing pink header and a faint
+grid. The terminal theme uses JetBrains Mono
 (bundled), square borders and optional static
 scanlines; accent and scanlines are in the settings dialog (top bar **Settings** → toolbar **Settings**). `prefers-reduced-motion` disables the
 blinking cursor and drag animation.
@@ -422,7 +425,7 @@ blinking cursor and drag animation.
 In the same settings dialog you can upload your own **Background image (dark themes)** and, if you
 want a different one there, **Background image (light themes, optional)** (PNG, JPG, WebP or GIF,
 up to 25 MB; large photos are shrunk in the browser before upload, and the stored image is at most
-5 MB and 2560 pixels on its longest side). The picture covers the whole page. In light themes the
+5 MB and 2560 pixels on its longest side). The picture covers the whole page. In light themes (Paper too) the
 light image is used when set; otherwise the dark theme image is used in every theme. The images are
 stored in `data/background` and are served only to signed-in users.
 
