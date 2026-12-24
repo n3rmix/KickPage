@@ -798,6 +798,27 @@ html.compact .credits-footer { display: none; }
 .briefing-headline { font-size: 0.92rem; font-weight: 600; }
 .briefing-sources { display: flex; flex-wrap: wrap; gap: 0 0.7rem; margin-top: 0.15rem; }
 
+/* ---- calendar --------------------------------------------------------------- */
+.event-day + .event-day { margin-top: 0.7rem; }
+.event-date { margin-bottom: 0.25rem; color: var(--muted); font-size: 0.72rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; }
+.event { display: flex; align-items: flex-start; gap: 0.65rem; border-left: 3px solid var(--line); padding: 0.2rem 0 0.2rem 0.6rem; }
+.event + .event { margin-top: 0.35rem; }
+.event.running { border-radius: 0 calc(var(--radius) * 0.4) calc(var(--radius) * 0.4) 0; background: color-mix(in srgb, var(--line) 12%, transparent); }
+.event-time { display: flex; flex: none; flex-direction: column; width: 5.6rem; font-size: 0.72rem; line-height: 1.35; font-variant-numeric: tabular-nums; }
+.event-time b { font-size: 0.84rem; font-weight: 600; }
+.event-text { flex: 1; min-width: 0; line-height: 1.35; overflow-wrap: anywhere; }
+.event-title { font-size: 0.9rem; font-weight: 600; }
+.event-title:hover, .event-place a:hover { color: var(--accent); text-decoration: underline; }
+.event-now { margin-left: 0.4rem; border-color: var(--accent); color: var(--accent); }
+.event-place { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: 0.76rem; }
+.event-join { flex: none; border-color: var(--accent); color: var(--accent); text-decoration: none; }
+.event-problem { display: block; margin-bottom: 0.5rem; white-space: normal; }
+.event-more { margin-top: 0.6rem; }
+.event-more + .event-more { margin-top: 0.1rem; }
+.calendar-dot { display: inline-block; margin-right: 0.45rem; }
+html.compact .event { padding-block: 0; }
+html.compact .event-place { display: none; }
+
 /* ---- news ticker ----------------------------------------------------------- */
 /* A solid bar of its own, so headlines stay readable over a background image. */
 .news-ticker { display: flex; align-items: center; gap: 0.6rem; margin-top: 0.75rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); padding: 0.45rem 0.7rem; }

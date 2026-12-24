@@ -20,7 +20,7 @@ const patchWidget = z.strictObject({
   settings: z.record(z.string(), z.unknown()).optional(),
 });
 
-export function registerWidgetRoutes({ app, store, state, feeds }: RouteContext): void {
+export function registerWidgetRoutes({ app, store, state, feeds, calendars }: RouteContext): void {
   /** New feed URLs must resolve to a parseable feed before they are saved. */
   async function checkNewFeeds(settings: unknown, known: Feed[]): Promise<void> {
     const incoming = (settings as { feeds?: { feed_url?: unknown }[] } | undefined)?.feeds;
@@ -70,6 +70,7 @@ export function registerWidgetRoutes({ app, store, state, feeds }: RouteContext)
       Object.assign(widget, rest);
       if (settings) widget.settings = { ...widget.settings, ...settings } as typeof widget.settings;
     }, revisionOf(request));
+    if (current.type === 'calendar') await calendars.prune(store.data.widgets);
     return state();
   });
 
@@ -78,6 +79,7 @@ export function registerWidgetRoutes({ app, store, state, feeds }: RouteContext)
       findWidget(draft, request.params.id);
       draft.widgets = draft.widgets.filter((w) => w.id !== request.params.id);
     }, revisionOf(request));
+    await calendars.prune(store.data.widgets);
     // Any notes file is left in the notes folder on purpose.
     return state();
   });

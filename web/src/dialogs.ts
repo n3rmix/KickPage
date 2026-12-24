@@ -13,6 +13,7 @@ export interface Field {
   max?: number;
   step?: number;
   accept?: string;
+  autocomplete?: 'off';
   /** File fields: hand over the file itself (see onSubmit) instead of reading it as text. */
   binary?: boolean;
   /** File fields: size limit in bytes (default 1.5 MB). */
@@ -46,7 +47,7 @@ export function openForm({ title, fields = [], message, actions = [], submitLabe
     else if (field.type === 'select') {
       control = h('select', common, ...(field.options ?? []).map(([value, label]) => h('option', { value }, label)));
     } else {
-      control = h('input', { ...common, type: field.type ?? 'text', min: field.min, max: field.max, step: field.step, accept: field.accept });
+      control = h('input', { ...common, type: field.type ?? 'text', min: field.min, max: field.max, step: field.step, accept: field.accept, autocomplete: field.autocomplete });
     }
     if (field.type === 'checkbox') (control as HTMLInputElement).checked = Boolean(field.value);
     else if (field.type !== 'file' && field.value !== undefined) control.value = String(field.value);

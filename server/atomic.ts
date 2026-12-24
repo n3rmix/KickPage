@@ -7,11 +7,11 @@ import { basename, dirname, join } from 'node:path';
  * Write via a temp file in the same directory, fsync, then rename over the target.
  * Readers see either the old file or the new one, never a partial write.
  */
-export async function writeFileAtomic(path: string, data: string): Promise<void> {
+export async function writeFileAtomic(path: string, data: string, newFileMode = 0o644): Promise<void> {
   const tmp = join(dirname(path), `.${basename(path)}.${randomBytes(6).toString('hex')}.tmp`);
   const mode = await stat(path).then(
     (s) => s.mode & 0o777,
-    () => 0o644,
+    () => newFileMode,
   );
   let handle: FileHandle | undefined;
   try {

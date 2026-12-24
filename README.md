@@ -228,7 +228,7 @@ categories:
 ```yaml
 widgets:
   - id: news-security
-    type: rss              # bookmarks | rss | search | notes | status | openrouter | briefing
+    type: rss              # bookmarks | rss | search | notes | status | openrouter | briefing | calendar
     title: Security news
     category_id: security
     order: 4               # position in the grid
@@ -249,6 +249,7 @@ widgets:
 | `status` | `interval_seconds?` (10 to 3600, default 60), `checks: [{ name, type: http, url, expect_status? } \| { name, type: tcp, host, port }]` |
 | `openrouter` | none; the API key is `OPENROUTER_API_KEY` in `.env` |
 | `briefing` | `automatic?`, `time?`, `time_zone?`, `from_category?`, `model?`, `stories?` (1 to 10), `language?`, `daily_budget_usd?` (see [AI briefing](#ai-briefing)) |
+| `calendar` | `days?` (1 to 90, default 14), `max_events?` (1 to 50, default 10); calendars are [added in the UI](#google-calendar) |
 | `notes` | none; text is in `notes/<widget_id>.md` |
 
 `data/cache/` holds fetched feeds and CVE details. It is safe to delete. While running, the server removes cache files of
@@ -367,6 +368,24 @@ The server asks OpenRouter every 60 seconds and shares the answer with everyone 
 server and shows new numbers without a page reload. **Refresh** asks OpenRouter again at once (at most once
 every 5 seconds). Old `interval_minutes` values in `widgets.yaml` are ignored.
 
+### Google Calendar
+
+A `calendar` widget lists the upcoming events of up to 10 Google calendars, day by day, with a **Join** button for
+Google Meet calls. It only reads; nothing is changed in Google. Add the widget, then **Add calendar** and paste the
+calendar's **Secret address in iCal format**. You find it in Google Calendar on a computer: **Settings** → your
+calendar under **Settings for my calendars** → **Integrate calendar**. With a work or school account, an
+administrator may have turned it off.
+
+Whoever has that address can read the calendar, so treat it like a password. KickPage keeps it in
+`data/state/calendars.json` on the server: it is not in `widgets.yaml`, not in the
+[backup zip](#backup-and-restore), and never goes to the browser. After importing a backup on another server, add
+the addresses again. If one gets out, **Reset** it in the same place in Google and enter the new one in edit mode.
+The events are visible to everyone who can open your KickPage, so set a [login](#login) if others can reach it.
+
+The server asks Google every 10 minutes while the widget is open, and keeps events in memory only. **Refresh** asks
+at once (at most every 5 seconds). Times are shown in the time zone of your browser. An event that is in several of
+the calendars is listed once.
+
 ## Using it
 
 - **Add RSS feed** (in the settings dialog: top bar **Settings** → toolbar **Settings**): one or many URLs (one per line) and/or an OPML file, into a new or existing widget.
@@ -470,7 +489,8 @@ With Docker, `CONFIG_DIR` is set explicitly, so nothing is copied for you: see [
 
 - **Data → Export all data** downloads one zip with settings, categories, widgets (feeds and bookmarks),
   notes, read markers and the custom background image. It does not contain the password, session secret or
-  `OPENROUTER_API_KEY` (those are in `.env`), nor the feed cache.
+  `OPENROUTER_API_KEY` (those are in `.env`), nor the feed cache, nor the secret addresses of
+  [Google calendars](#google-calendar).
 - **Data → Import all data…** takes such a zip and **replaces** everything with it. The zip is checked
   completely first (an invalid file changes nothing), and what is there now is saved as
   `data/backups/before-restore-<date>.zip` (the newest 5 are kept). Importing that file undoes the import.

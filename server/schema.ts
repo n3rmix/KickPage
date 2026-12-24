@@ -16,7 +16,9 @@ export function freeColor(used: string[]): (typeof CATEGORY_COLORS)[number] {
   return [...AUTO_COLORS].sort((a, b) => count(a) - count(b))[0];
 }
 
-export const WIDGET_TYPES = ['bookmarks', 'rss', 'search', 'notes', 'status', 'openrouter', 'briefing'] as const;
+export const WIDGET_TYPES = ['bookmarks', 'rss', 'search', 'notes', 'status', 'openrouter', 'briefing', 'calendar'] as const;
+export const MAX_CALENDARS = 10;
+export const MAX_CALENDAR_DAYS = 90;
 
 const SAFE_LINK_PROTOCOLS = new Set(['http:', 'https:', 'mailto:', 'ftp:', 'ssh:']);
 
@@ -217,6 +219,14 @@ const briefingSettings = z.strictObject({
   daily_budget_usd: z.number().min(0.01).max(20).default(0.1),
 });
 
+const calendarSettings = z.strictObject({
+  /** Which calendars to show. Their secret addresses are in state/calendars.json, under the same id. */
+  calendars: z.array(z.strictObject({ id, name: z.string().trim().min(1).max(60), color: z.enum(CATEGORY_COLORS).default('blue') })).max(MAX_CALENDARS).default([]),
+  /** How far to look ahead. */
+  days: z.number().int().min(1).max(MAX_CALENDAR_DAYS).default(14),
+  max_events: z.number().int().min(1).max(50).default(10),
+});
+
 export const widgetSchema = z.discriminatedUnion('type', [
   z.strictObject({ ...widgetBase, type: z.literal('bookmarks'), settings: bookmarksSettings.prefault({}) }),
   z.strictObject({ ...widgetBase, type: z.literal('rss'), settings: rssSettings.prefault({}) }),
@@ -225,6 +235,7 @@ export const widgetSchema = z.discriminatedUnion('type', [
   z.strictObject({ ...widgetBase, type: z.literal('status'), settings: statusSettings.prefault({}) }),
   z.strictObject({ ...widgetBase, type: z.literal('openrouter'), settings: openrouterSettings.prefault({}) }),
   z.strictObject({ ...widgetBase, type: z.literal('briefing'), settings: briefingSettings.prefault({}) }),
+  z.strictObject({ ...widgetBase, type: z.literal('calendar'), settings: calendarSettings.prefault({}) }),
 ]);
 
 export const categoriesFileSchema = z.strictObject({ categories: z.array(categorySchema).min(1).max(50) });

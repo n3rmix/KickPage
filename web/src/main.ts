@@ -16,6 +16,7 @@ import { inSidebar, renderSidebar, toggleSidebar } from './sidebar.ts';
 import './styles.css';
 import { bookmarksBody, checkBookmarks } from './widgets/bookmarks.ts';
 import { briefingBody, clearBriefings, loadBriefing } from './widgets/briefing.ts';
+import { calendarBody, clearCalendars, loadCalendar } from './widgets/calendar.ts';
 import { clearNotes, flushNotes, noteColorClass, notesBody, refreshNotes } from './widgets/notes.ts';
 import { clearCredits, loadCredits, openrouterBody } from './widgets/openrouter.ts';
 import { clearFeedCache, loadFeeds, markAllRead, paintNewsTicker, rssBody, showNewest } from './widgets/rss.ts';
@@ -411,6 +412,8 @@ function body(widget: Widget): HTMLElement {
       return openrouterBody(widget);
     case 'briefing':
       return briefingBody(widget);
+    case 'calendar':
+      return calendarBody(widget);
   }
 }
 
@@ -471,6 +474,7 @@ function card(widget: Widget): HTMLElement {
   if (widget.type === 'bookmarks') tools.push(iconButton('links', 'Check links', () => void checkBookmarks(widget)));
   if (widget.type === 'status') tools.push(iconButton('refresh', 'Check now', () => void loadStatus(widget, true)));
   if (widget.type === 'openrouter') tools.push(iconButton('refresh', 'Refresh', () => void loadCredits(widget, true)));
+  if (widget.type === 'calendar' && widget.settings.calendars.length) tools.push(iconButton('refresh', 'Refresh', () => void loadCalendar(widget, true)));
   if (widget.type === 'briefing') tools.push(button('Create now', () => void loadBriefing(widget, true), { class: 'briefing-create' }));
   if (ui.editing) {
     tools.push(
@@ -728,6 +732,7 @@ onReset(() => {
   clearNotes();
   clearCredits();
   clearBriefings();
+  clearCalendars();
   cards.clear();
 });
 setUnauthorizedHandler(showLogin);

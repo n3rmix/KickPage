@@ -3,6 +3,7 @@ import type { FastifyInstance } from 'fastify';
 import type { AppOptions } from '../app.ts';
 import type { ArticleService } from '../articles.ts';
 import type { BriefingService } from '../briefing.ts';
+import type { CalendarService } from '../calendar.ts';
 import type { CveService } from '../cve.ts';
 import type { FeedService } from '../feeds.ts';
 import type { OpenRouterService } from '../openrouter.ts';
@@ -20,6 +21,7 @@ export interface RouteContext {
   articles: ArticleService;
   cves: CveService;
   briefings: BriefingService;
+  calendars: CalendarService;
   readState: ReadState;
   savedState: SavedState;
   statusService: StatusService;

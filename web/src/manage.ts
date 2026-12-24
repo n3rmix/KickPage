@@ -200,6 +200,12 @@ const briefingSettings = (v: Record<string, string>) => ({
 
 const layoutField = (value: string): Field => ({ name: 'layout', label: 'Show links as', type: 'select', value, options: [['list', 'List with descriptions'], ['grid', 'Grid of icons']] });
 
+const calendarFields = (days = 14, max = 10, showIf?: Field['showIf']): Field[] => [
+  { name: 'cal_days', label: 'Days ahead', type: 'number', value: days, min: 1, max: 90, required: true, showIf },
+  { name: 'cal_max', label: 'Most events to show', type: 'number', value: max, min: 1, max: 50, required: true, showIf },
+];
+const calendarSettings = (v: Record<string, string>) => ({ days: Number(v.cal_days), max_events: Number(v.cal_max) });
+
 export function addWidgetDialog(): void {
   openForm({
     title: 'Add widget',
@@ -218,6 +224,7 @@ export function addWidgetDialog(): void {
       },
       { ...layoutField('list'), showIf: (v) => v.type === 'bookmarks' },
       ...briefingFields(null, (v) => v.type === 'briefing'),
+      ...calendarFields(14, 10, (v) => v.type === 'calendar'),
     ],
     onSubmit: async (v) => {
       setState(
@@ -226,7 +233,7 @@ export function addWidgetDialog(): void {
           title: v.title,
           category_id: v.category_id,
           span: Number(v.span || 1),
-          settings: v.type === 'search' ? { url_template: v.url_template } : v.type === 'briefing' ? briefingSettings(v) : v.type === 'bookmarks' ? { layout: v.layout } : {},
+          settings: v.type === 'search' ? { url_template: v.url_template } : v.type === 'briefing' ? briefingSettings(v) : v.type === 'bookmarks' ? { layout: v.layout } : v.type === 'calendar' ? calendarSettings(v) : {},
         }),
       );
     },
@@ -256,6 +263,7 @@ export function editWidgetDialog(widget: Widget): void {
       ...(rss ? [{ name: 'hide_read', label: 'Hide articles I have read', type: 'checkbox' as const, value: rss.hide_read }] : []),
       ...(rss ? [{ name: 'group_stories', label: 'Group the same story from different feeds', type: 'checkbox' as const, value: rss.group_stories }] : []),
       ...(widget.type === 'briefing' ? briefingFields(widget.settings) : []),
+      ...(widget.type === 'calendar' ? calendarFields(widget.settings.days, widget.settings.max_events) : []),
     ],
     onSubmit: async (v) => {
       const next = await api(
@@ -269,6 +277,7 @@ export function editWidgetDialog(widget: Widget): void {
           ...(search ? { settings: { url_template: v.url_template, placeholder: v.placeholder } } : {}),
           ...(rss ? { settings: { hide_read: v.hide_read === 'true', group_stories: v.group_stories === 'true' } } : {}),
           ...(widget.type === 'briefing' ? { settings: briefingSettings(v) } : {}),
+          ...(widget.type === 'calendar' ? { settings: calendarSettings(v) } : {}),
           ...(status ? { settings: { interval_seconds: Number(v.interval_seconds) } } : {}),
         },
         revision,

@@ -8,7 +8,7 @@ import type { RouteContext } from './context.ts';
 const patchCategory = z.strictObject({ name: z.string().optional(), icon: z.string().optional(), color: z.enum(CATEGORY_COLORS).optional() });
 const newCategory = z.strictObject({ name: z.string().trim().min(1), icon: z.string().default(''), color: z.enum(CATEGORY_COLORS).optional() });
 
-export function registerCategoryRoutes({ app, store, state }: RouteContext): void {
+export function registerCategoryRoutes({ app, store, state, calendars }: RouteContext): void {
   app.post('/api/categories', async (request) => {
     const body = parseBody(newCategory, request.body);
     const id = await store.mutate((draft) => {
@@ -61,6 +61,7 @@ export function registerCategoryRoutes({ app, store, state }: RouteContext): voi
         draft.categories = draft.categories.filter((c) => c.id !== id);
         if (draft.settings.default_category === id) draft.settings.default_category = ALL_CATEGORY;
       }, revisionOf(request));
+      await calendars.prune(store.data.widgets);
       return state();
     },
   );
