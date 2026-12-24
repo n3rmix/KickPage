@@ -17,6 +17,16 @@ let render: () => void = () => {};
 export const onRender = (fn: () => void) => (render = fn);
 export const rerender = () => render();
 
+let renderWidget: (id: string) => void = () => {};
+export const onRenderWidget = (fn: (id: string) => void) => (renderWidget = fn);
+/** Redraws one card. Use it when something changed that is not part of the configuration. */
+export const rerenderWidget = (id: string) => renderWidget(id);
+
+let reset: () => void = () => {};
+export const onReset = (fn: () => void) => (reset = fn);
+/** Forgets everything loaded for the widgets, so the next render asks the server again. */
+export const resetCaches = () => reset();
+
 export function setState(next: AppState): void {
   ui.data = next;
   if (ui.category !== 'all' && !next.categories.some((c) => c.id === ui.category)) ui.category = 'all';

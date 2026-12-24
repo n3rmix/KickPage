@@ -1,5 +1,4 @@
 /** OpenRouter credit usage for the openrouter widget. Results are cached in memory and refreshed every 60 seconds. */
-import { createHash } from 'node:crypto';
 import { HttpError } from './errors.ts';
 import { safeFetch } from './ssrf.ts';
 
@@ -79,8 +78,9 @@ export class OpenRouterService {
   #refreshMs: number;
   #timeoutMs: number;
   #isAllowed: ((ip: string) => boolean) | undefined;
-  #cache = new Map<string, { fingerprint: string; report: CreditsReport; at: number }>();
-  #running = new Map<string, Promise<CreditsReport>>();
+  /** One key serves every widget, so there is one answer for all of them. */
+  #cached: { report: CreditsReport; at: number } | undefined;
+  #running: Promise<CreditsReport> | undefined;
 
   constructor(options: OpenRouterOptions = {}) {
     this.#apiKey = options.apiKey?.trim() ?? '';
@@ -90,31 +90,28 @@ export class OpenRouterService {
     this.#isAllowed = options.isAllowed;
   }
 
-  async get(widgetId: string, force = false): Promise<CreditsReport> {
+  /** The cached answer, or a new one once it is older than the refresh time. */
+  async get(force = false): Promise<CreditsReport> {
+    const age = this.#cached ? Date.now() - this.#cached.at : Infinity;
+    if (this.#cached && age < (force ? MIN_GAP_MS : this.#refreshMs)) return this.#cached.report;
+    return this.refresh();
+  }
+
+  /** Always asks OpenRouter. The server timer uses this, so a cache that is almost stale never skips a turn. */
+  async refresh(): Promise<CreditsReport> {
     if (!this.#apiKey) {
       throw new HttpError(400, 'OPENROUTER_API_KEY is not set on the server. Add it to .env and restart KickPage.');
     }
     if (!/^[A-Za-z0-9._-]+$/.test(this.#apiKey)) {
       throw new HttpError(422, 'OPENROUTER_API_KEY has characters that are not allowed (use letters, digits, ".", "_" and "-").');
     }
-    const fingerprint = createHash('sha256').update(this.#apiKey).digest('hex').slice(0, 16);
-    const cached = this.#cache.get(widgetId);
-    if (cached && cached.fingerprint === fingerprint) {
-      const age = Date.now() - cached.at;
-      if (age < (force ? MIN_GAP_MS : this.#refreshMs)) return cached.report;
-    }
-
-    let running = this.#running.get(widgetId);
-    if (!running) {
-      running = this.#run()
-        .then((report) => {
-          this.#cache.set(widgetId, { fingerprint, report, at: Date.now() });
-          return report;
-        })
-        .finally(() => this.#running.delete(widgetId));
-      this.#running.set(widgetId, running);
-    }
-    return running;
+    this.#running ??= this.#run()
+      .then((report) => {
+        this.#cached = { report, at: Date.now() };
+        return report;
+      })
+      .finally(() => (this.#running = undefined));
+    return this.#running;
   }
 
   async #request(path: string, apiKey: string): Promise<{ status: number; body: unknown }> {

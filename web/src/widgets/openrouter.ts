@@ -1,7 +1,9 @@
 import type { Widget } from '../../../server/schema.ts';
 import { api } from '../api.ts';
 import { ui } from '../context.ts';
-import { h, relativeTime, toast } from '../dom.ts';
+import { h, relativeTime } from '../dom.ts';
+import { loadCached } from './loader.ts';
+import type { Cached } from './loader.ts';
 
 type OpenRouterWidget = Extract<Widget, { type: 'openrouter' }>;
 
@@ -23,14 +25,7 @@ interface Report {
   account: AccountCredits | null;
   key: KeyInfo;
 }
-interface Cached {
-  at: number;
-  busy: boolean;
-  report?: Report;
-  failure?: string;
-}
-
-const cache = new Map<string, Cached>();
+const cache = new Map<string, Cached<Report>>();
 
 /** Drops small numbers to 4 decimals, so tiny usage values do not show as $0.00. */
 function money(value: number): string {
@@ -49,9 +44,9 @@ function stat(label: string, value: string, sub?: string): HTMLElement {
   );
 }
 
-function rows(entry: Cached | undefined): HTMLElement[] {
-  if (!entry?.report) return [h('p', { class: 'muted text-sm' }, entry?.failure ?? 'Loading…')];
-  const { account, key, checked_at: checkedAt } = entry.report;
+function rows(entry: Cached<Report> | undefined): HTMLElement[] {
+  if (!entry?.data) return [h('p', { class: 'muted text-sm' }, entry?.failure ?? 'Loading…')];
+  const { account, key, checked_at: checkedAt } = entry.data;
   const limit = key.limit;
   const keyLeft = key.limit_remaining;
   const summaryText = account
@@ -106,29 +101,19 @@ function paint(id: string): void {
   document.querySelector(`[data-id="${id}"] .credits-content`)?.replaceChildren(...rows(cache.get(id)));
 }
 
-export async function loadCredits(widget: OpenRouterWidget, force = false): Promise<void> {
-  let entry = cache.get(widget.id);
-  if (!entry) cache.set(widget.id, (entry = { at: 0, busy: false }));
-  // The server refreshes credits every 60 seconds; this only keeps the widget from asking too often.
-  if (entry.busy || (!force && Date.now() - entry.at < 10_000)) return;
-  entry.busy = true;
-  try {
-    entry.report = await api<Report>('GET', `/api/widgets/${widget.id}/credits${force ? '?force=1' : ''}`);
-    entry.failure = undefined;
-  } catch (error) {
-    entry.failure = (error as Error).message;
-    if (force) toast(entry.failure);
-  }
-  entry.busy = false;
-  entry.at = Date.now();
-  paint(widget.id);
+export function loadCredits(widget: OpenRouterWidget, force = false): Promise<void> {
+  return loadCached(cache, widget.id, {
+    key: '',
+    // The server refreshes credits every 60 seconds; this only keeps the widget from asking too often.
+    maxAgeMs: 10_000,
+    force,
+    request: () => api<Report>('GET', `/api/widgets/${widget.id}/credits${force ? '?force=1' : ''}`),
+    paint: () => paint(widget.id),
+  });
 }
 
-/** Clears the cached answer of one widget, or of all widgets, so the next render asks the server again. */
-export function clearCredits(id?: string): void {
-  if (id === undefined) cache.clear();
-  else cache.delete(id);
-}
+/** Clears the cached answers, so the next render asks the server again. */
+export const clearCredits = () => cache.clear();
 
 // Polls the server cache, so the widget shows the numbers from the last 60 second server refresh.
 setInterval(() => {

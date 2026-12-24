@@ -3,6 +3,8 @@ import { api } from '../api.ts';
 import { rerender, setState, ui, undoable } from '../context.ts';
 import { openForm } from '../dialogs.ts';
 import { button, emptyState, h, relativeTime, toast } from '../dom.ts';
+import { loadCached } from './loader.ts';
+import type { Cached } from './loader.ts';
 
 type StatusWidget = Extract<Widget, { type: 'status' }>;
 
@@ -22,15 +24,7 @@ interface Report {
   checked_at: string;
   checks: Row[];
 }
-interface Cached {
-  key: string;
-  at: number;
-  report?: Report;
-  failure?: string;
-  busy?: boolean;
-}
-
-const cache = new Map<string, Cached>();
+const cache = new Map<string, Cached<Report>>();
 
 // ---- check details tooltip ---------------------------------------------------
 // A fixed panel outside the card, so the card's overflow never cuts it off.
@@ -103,17 +97,17 @@ function activateCheck(check: Row): void {
     .catch(() => toast(`Could not copy ${check.target}`));
 }
 
-function rows(entry: Cached | undefined, widget?: StatusWidget): HTMLElement[] {
-  if (!entry?.report) return [h('p', { class: 'muted text-sm' }, entry?.failure ?? 'Checking…')];
-  if (!entry.report.checks.length) {
+function rows(entry: Cached<Report> | undefined, widget?: StatusWidget): HTMLElement[] {
+  if (!entry?.data) return [h('p', { class: 'muted text-sm' }, entry?.failure ?? 'Checking…')];
+  if (!entry.data.checks.length) {
     return [emptyState('No checks yet.', widget ? 'Add check' : undefined, widget ? () => checkForm(widget, null) : undefined)];
   }
   // Down checks come first. The sort is stable, so the other checks keep their order.
-  const checks = [...entry.report.checks].sort((a, b) => Number(a.ok) - Number(b.ok));
+  const checks = [...entry.data.checks].sort((a, b) => Number(a.ok) - Number(b.ok));
   const down = checks.filter((check) => !check.ok).length;
   const up = checks.length - down;
   const upPct = Math.round((up / checks.length) * 100);
-  const checkedAt = entry.report.checked_at;
+  const checkedAt = entry.data.checked_at;
   const summaryLine =
     down === 0
       ? `All ${checks.length} ${checks.length === 1 ? 'check is' : 'checks are'} up`
@@ -206,7 +200,7 @@ export function paintStatusStrip(): void {
   let target: StatusWidget | null = null;
   for (const widget of ui.data?.widgets ?? []) {
     if (widget.type !== 'status') continue;
-    const checks = cache.get(widget.id)?.report?.checks ?? [];
+    const checks = cache.get(widget.id)?.data?.checks ?? [];
     if (checks.length > 0) target ??= widget;
     for (const check of checks) {
       total += 1;
@@ -252,22 +246,14 @@ export function paintStatusStrip(): void {
   );
 }
 
-export async function loadStatus(widget: StatusWidget, force = false): Promise<void> {
-  const key = JSON.stringify(widget.settings);
-  let entry = cache.get(widget.id);
-  if (!entry || entry.key !== key) cache.set(widget.id, (entry = { key, at: 0, report: entry?.report }));
-  if (entry.busy || (!force && Date.now() - entry.at < widget.settings.interval_seconds * 1000)) return;
-  entry.busy = true;
-  try {
-    entry.report = await api<Report>('GET', `/api/widgets/${widget.id}/status${force ? '?force=1' : ''}`);
-    entry.failure = undefined;
-  } catch (error) {
-    entry.failure = (error as Error).message;
-    if (force) toast(entry.failure);
-  }
-  entry.busy = false;
-  entry.at = Date.now();
-  paint(widget.id);
+export function loadStatus(widget: StatusWidget, force = false): Promise<void> {
+  return loadCached(cache, widget.id, {
+    key: JSON.stringify(widget.settings),
+    maxAgeMs: widget.settings.interval_seconds * 1000,
+    force,
+    request: () => api<Report>('GET', `/api/widgets/${widget.id}/status${force ? '?force=1' : ''}`),
+    paint: () => paint(widget.id),
+  });
 }
 
 // Keeps visible status widgets current without touching the rest of the page.

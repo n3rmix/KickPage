@@ -1,9 +1,11 @@
 /** Checks bookmark links for dead targets, using the SSRF-safe fetch. */
-import { safeFetch } from './ssrf.ts';
+import { FetchError, safeFetch } from './ssrf.ts';
 
 export interface LinkCheckResult {
   url: string;
   ok: boolean;
+  /** True when the address is private and was not contacted, so nothing is known about it. */
+  blocked: boolean;
   /** HTTP status of the last answer, or null when no server answered. */
   status: number | null;
   detail: string;
@@ -12,7 +14,7 @@ export interface LinkCheckResult {
 export interface LinkCheckOptions {
   timeoutMs: number;
   allowPrivate?: boolean;
-  /** How many links to check at the same time. Default 4. */
+  /** How many links to check at the same time. Default 8. */
   maxParallel?: number;
 }
 
@@ -30,9 +32,9 @@ async function checkOne(url: string, options: LinkCheckOptions): Promise<LinkChe
     let response = await safeFetch(url, { ...base, method: 'HEAD' });
     if (response.status === 405 || response.status === 501) response = await safeFetch(url, { ...base, method: 'GET' });
     const ok = response.status >= 200 && response.status < 400;
-    return { url, ok, status: response.status, detail: `HTTP ${response.status}` };
+    return { url, ok, blocked: false, status: response.status, detail: `HTTP ${response.status}` };
   } catch (error) {
-    return { url, ok: false, status: null, detail: (error as Error).message };
+    return { url, ok: false, blocked: error instanceof FetchError && error.blocked, status: null, detail: (error as Error).message };
   }
 }
 
@@ -41,7 +43,7 @@ export async function checkLinks(urls: string[], options: LinkCheckOptions): Pro
   const targets = [...new Set(urls.filter(isHttp))];
   const results = new Array<LinkCheckResult>(targets.length);
   let next = 0;
-  const workers = Math.min(options.maxParallel ?? 4, targets.length);
+  const workers = Math.min(options.maxParallel ?? 8, targets.length);
   const worker = async () => {
     for (let index = next++; index < targets.length; index = next++) {
       results[index] = await checkOne(targets[index], options);

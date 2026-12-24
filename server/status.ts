@@ -49,7 +49,7 @@ export function addressPolicy(allowList: string[]): (ip: string) => boolean {
 
 function explain(error: unknown): string {
   if (error instanceof FetchError) {
-    return error.message.startsWith('Blocked') ? `${error.message}. Allow its network with STATUS_ALLOW_CIDRS on the server.` : error.message;
+    return error.blocked ? `${error.message}. Allow its network with STATUS_ALLOW_CIDRS on the server.` : error.message;
   }
   const code = (error as NodeJS.ErrnoException).code;
   const known: Record<string, string> = {
@@ -104,9 +104,12 @@ const MAX_PARALLEL = 8;
 const MIN_GAP_MS = 5000; // a forced refresh cannot hammer the targets
 const HISTORY_LENGTH = 50;
 
+const targetOf = (check: Check) => (check.type === 'http' ? check.url : `${check.host}:${check.port}`);
+const stateKey = (widgetId: string, index: number, check: Check) => `${widgetId}#${index}#${check.type}#${targetOf(check)}`;
+
 export class StatusService {
   #isAllowed: (ip: string) => boolean;
-  #last = new Map<string, { report: StatusReport; at: number }>();
+  #last = new Map<string, { settings: string; report: StatusReport; at: number }>();
   #running = new Map<string, Promise<StatusReport>>();
   /** Last known state per check, to report how long it has been up or down. */
   #states = new Map<string, { ok: boolean; since: string }>();
@@ -118,16 +121,31 @@ export class StatusService {
   }
 
   async get(widgetId: string, settings: { interval_seconds: number; checks: Check[] }, force = false): Promise<StatusReport> {
-    const cached = this.#last.get(widgetId);
+    const fingerprint = JSON.stringify(settings);
+    const last = this.#last.get(widgetId);
+    const cached = last?.settings === fingerprint ? last : undefined; // edited checks run again at once
     const age = cached ? Date.now() - cached.at : Infinity;
     if (cached && age < (force ? MIN_GAP_MS : settings.interval_seconds * 1000)) return cached.report;
 
-    let running = this.#running.get(widgetId);
+    const runKey = `${widgetId}#${fingerprint}`;
+    let running = this.#running.get(runKey);
     if (!running) {
-      running = this.#run(widgetId, settings).finally(() => this.#running.delete(widgetId));
-      this.#running.set(widgetId, running);
+      running = this.#run(widgetId, settings).finally(() => this.#running.delete(runKey));
+      this.#running.set(runKey, running);
     }
     return running;
+  }
+
+  /** Drops everything remembered about widgets that no longer exist. */
+  prune(liveWidgets: string[]): void {
+    const live = new Set(liveWidgets);
+    for (const id of this.#last.keys()) if (!live.has(id)) this.#last.delete(id);
+    for (const key of this.#states.keys()) if (!live.has(key.slice(0, key.indexOf('#')))) this.#forget(key);
+  }
+
+  #forget(key: string): void {
+    this.#states.delete(key);
+    this.#history.delete(key);
   }
 
   async #run(widgetId: string, settings: { interval_seconds: number; checks: Check[] }): Promise<StatusReport> {
@@ -140,16 +158,19 @@ export class StatusService {
     };
     await Promise.all(Array.from({ length: Math.min(MAX_PARALLEL, settings.checks.length) }, worker));
 
+    const current = new Set(settings.checks.map((check, index) => stateKey(widgetId, index, check)));
+    for (const key of this.#states.keys()) if (key.startsWith(`${widgetId}#`) && !current.has(key)) this.#forget(key);
+
     const report = { interval_seconds: settings.interval_seconds, checked_at: new Date().toISOString(), checks: results };
-    this.#last.set(widgetId, { report, at: Date.now() });
+    this.#last.set(widgetId, { settings: JSON.stringify(settings), report, at: Date.now() });
     return report;
   }
 
   async #check(widgetId: string, index: number, check: Check): Promise<CheckResult> {
-    const target = check.type === 'http' ? check.url : `${check.host}:${check.port}`;
+    const target = targetOf(check);
     const outcome = check.type === 'http' ? await checkHttp(check, this.#isAllowed) : await checkTcp(check, this.#isAllowed);
 
-    const key = `${widgetId}#${index}#${check.type}#${target}`;
+    const key = stateKey(widgetId, index, check);
     const now = new Date().toISOString();
     const before = this.#states.get(key);
     const state = before && before.ok === outcome.ok ? before : { ok: outcome.ok, since: now };

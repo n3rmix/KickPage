@@ -1,0 +1,67 @@
+/** Reading, saving and searching notes. */
+import { createHash } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { z } from 'zod';
+import { writeFileAtomic } from '../atomic.ts';
+import { HttpError } from '../errors.ts';
+import { findWidget, parseBody } from '../helpers.ts';
+import { findNotes } from '../note-search.ts';
+import type { RouteContext } from './context.ts';
+
+const noteBody = z.strictObject({ content: z.string().max(200_000), version: z.string().max(64).optional() });
+
+export function registerNoteRoutes({ app, store }: RouteContext): void {
+  const notePath = (id: string) => {
+    const widget = findWidget(store.data, id);
+    if (widget.type !== 'notes') throw new HttpError(400, 'Not a notes widget');
+    return join(store.notesDir, `${widget.id}.md`); // id is schema-checked, so no path traversal
+  };
+
+  const readNote = (path: string) =>
+    readFile(path, 'utf8').catch((error: NodeJS.ErrnoException) => {
+      if (error.code === 'ENOENT') return '';
+      throw error;
+    });
+
+  /** Changes whenever the text does, also when the file is edited by hand. */
+  const versionOf = (content: string) => createHash('sha256').update(content).digest('hex').slice(0, 16);
+
+  // One save at a time, so that comparing the version and writing the file cannot interleave.
+  let queue: Promise<unknown> = Promise.resolve();
+
+  app.get('/api/notes/search', async (request) => {
+    const raw = (request.query as { q?: unknown }).q;
+    const query = typeof raw === 'string' ? raw.trim().slice(0, 200) : '';
+    if (!query) return { results: [] };
+    await store.refresh();
+    const notes = store.data.widgets.filter((widget) => widget.type === 'notes');
+    const docs = await Promise.all(
+      notes.map(async ({ id, title }) => ({ id, title, content: await readNote(join(store.notesDir, `${id}.md`)) })),
+    );
+    return { results: findNotes(docs, query) };
+  });
+
+  app.get<{ Params: { id: string } }>('/api/notes/:id', async (request) => {
+    const content = await readNote(notePath(request.params.id));
+    return { content, version: versionOf(content) };
+  });
+
+  /** With `version` (from an earlier answer), refuses to replace a text that changed since then. */
+  app.put<{ Params: { id: string } }>('/api/notes/:id', async (request) => {
+    const { content, version } = parseBody(noteBody, request.body);
+    const path = notePath(request.params.id);
+    const save = queue.then(async () => {
+      if (version !== undefined) {
+        const current = await readNote(path);
+        if (current !== content && versionOf(current) !== version) {
+          throw new HttpError(409, 'This note was changed somewhere else in the meantime.');
+        }
+      }
+      await writeFileAtomic(path, content);
+    });
+    queue = save.catch(() => {});
+    await save;
+    return { ok: true, version: versionOf(content) };
+  });
+}

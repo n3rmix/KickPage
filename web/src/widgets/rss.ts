@@ -2,7 +2,10 @@ import type { Feed, Rule, Widget } from '../../../server/schema.ts';
 import { api } from '../api.ts';
 import { change, setState, ui, undoable } from '../context.ts';
 import { openForm } from '../dialogs.ts';
+import { openRuleForm, ruleText } from '../rule-form.ts';
 import { button, emptyState, h, relativeTime, toast } from '../dom.ts';
+import { loadCached } from './loader.ts';
+import type { Cached } from './loader.ts';
 
 type RssWidget = Extract<Widget, { type: 'rss' }>;
 
@@ -32,20 +35,16 @@ interface FeedData {
   broken_rules: string[];
   saved_items: SavedItem[];
 }
-interface Cached {
-  key: string;
-  at: number;
-  data?: FeedData;
-  failure?: string;
-  busy?: boolean;
+interface CachedFeed extends Cached<FeedData> {
   /** Article keys that were present on the last load. */
   known?: Set<string>;
   /** Article keys that arrived after the first load, until the pulse is cleared. */
   fresh?: Set<string>;
 }
 
-const cache = new Map<string, Cached>();
-const STALE_MS = 60_000;
+const cache = new Map<string, CachedFeed>();
+/** A little under the 60 second timer, or every second turn would find the answer still fresh and skip it. */
+const STALE_MS = 50_000;
 
 export const clearFeedCache = () => cache.clear();
 
@@ -98,7 +97,7 @@ function setRead(widgetId: string, keys: string[], read: boolean): void {
 }
 
 /** Marks articles that were not in the previous load, so they slide in and pulse. */
-function trackNewItems(entry: Cached, data: FeedData): void {
+function trackNewItems(entry: CachedFeed, data: FeedData): void {
   const keys = data.items.map((item) => item.key);
   const fresh = entry.fresh ?? new Set<string>();
   if (!entry.known) {
@@ -201,7 +200,7 @@ export async function markAllRead(widget: RssWidget): Promise<void> {
   }
 }
 
-function content(widget: RssWidget, entry: Cached): HTMLElement[] {
+function content(widget: RssWidget, entry: CachedFeed): HTMLElement[] {
   if (!entry.data) return [h('p', { class: 'muted text-sm' }, entry.failure ?? 'Loading…')];
   const notices = [
     ...entry.data.feeds
@@ -380,24 +379,15 @@ export function paintNewsTicker(): void {
   bar.hidden = false;
 }
 
-export async function loadFeeds(widget: RssWidget, force = false): Promise<void> {
-  const key = JSON.stringify([widget.settings.feeds, widget.settings.rules, widget.settings.hide_read, ui.data.settings.watchlist_rules]);
-  let entry = cache.get(widget.id);
-  if (!entry || entry.key !== key) cache.set(widget.id, (entry = { key, at: 0, data: entry?.data }));
-  if (entry.busy || (!force && Date.now() - entry.at < STALE_MS)) return;
-  entry.busy = true;
-  try {
-    const data = await api<FeedData>(force ? 'POST' : 'GET', `/api/widgets/${widget.id}/${force ? 'refresh' : 'items'}`);
-    trackNewItems(entry, data);
-    entry.data = data;
-    entry.failure = undefined;
-  } catch (error) {
-    entry.failure = (error as Error).message;
-    if (force) toast(entry.failure);
-  }
-  entry.busy = false;
-  entry.at = Date.now();
-  paint(widget.id);
+export function loadFeeds(widget: RssWidget, force = false): Promise<void> {
+  return loadCached(cache, widget.id, {
+    key: JSON.stringify([widget.settings.feeds, widget.settings.rules, widget.settings.hide_read, ui.data.settings.watchlist_rules]),
+    maxAgeMs: STALE_MS,
+    force,
+    request: () => api<FeedData>(force ? 'POST' : 'GET', `/api/widgets/${widget.id}/${force ? 'refresh' : 'items'}`),
+    onData: trackNewItems,
+    paint: () => paint(widget.id),
+  });
 }
 
 function feedForm(widget: RssWidget, index: number): void {
@@ -435,19 +425,10 @@ function feedForm(widget: RssWidget, index: number): void {
 function ruleForm(widget: RssWidget, index: number | null): void {
   const revision = ui.data.revision;
   const current = index === null ? null : widget.settings.rules[index];
-  openForm({
-    title: current ? 'Edit rule' : 'Add watchlist rule',
-    fields: [
-      { name: 'match', label: 'Text to look for', value: current?.match, required: true, placeholder: 'ransomware, or CVE-\\d{4}-\\d+', hint: 'Checked against the title and the summary, ignoring case.' },
-      { name: 'regex', label: 'Regular expression', type: 'checkbox', value: current?.regex ?? false },
-      { name: 'action', label: 'When it matches', type: 'select', value: current?.action ?? 'highlight', options: [['highlight', 'Highlight the article'], ['hide', 'Hide the article']] },
-      { name: 'label', label: 'Badge text (optional)', value: current?.label, hint: 'Shown next to highlighted articles. Defaults to the text above.' },
-    ],
-    onSubmit: async (values) => {
-      const rules = [...widget.settings.rules];
-      rules[index ?? rules.length] = { match: values.match, regex: values.regex === 'true', action: values.action as Rule['action'], label: values.label };
-      setState(await api('PATCH', `/api/widgets/${widget.id}`, { settings: { rules } }, revision));
-    },
+  openRuleForm(current ? 'Edit rule' : 'Add watchlist rule', current, async (rule) => {
+    const rules = [...widget.settings.rules];
+    rules[index ?? rules.length] = rule;
+    setState(await api('PATCH', `/api/widgets/${widget.id}`, { settings: { rules } }, revision));
   });
 }
 
@@ -507,7 +488,7 @@ function sources(widget: RssWidget, addFeed: (widgetId: string) => void): HTMLEl
         h(
           'li',
           { class: 'row' },
-          h('span', { class: 'truncate text-sm', title: rule.regex ? 'Regular expression' : 'Text' }, `${rule.action === 'hide' ? 'Hide' : 'Highlight'}: ${rule.match}`),
+          h('span', { class: 'truncate text-sm', title: rule.regex ? 'Regular expression' : 'Text' }, ruleText(rule)),
           h(
             'span',
             { class: 'row-tools' },

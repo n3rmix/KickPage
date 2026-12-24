@@ -156,6 +156,9 @@ export class FeedService {
         fetchedAt: previous?.fetchedAt ?? null,
         attemptedAt: new Date().toISOString(),
         error: (error as Error).message,
+        // Still valid for the items kept above, so the next try can be answered with a short 304.
+        etag: previous?.etag,
+        lastModified: previous?.lastModified,
       };
     }
     await this.#save(entry);

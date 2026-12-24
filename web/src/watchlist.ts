@@ -2,29 +2,23 @@
 import type { AppState } from './api.ts';
 import { api } from './api.ts';
 import type { Rule } from '../../server/schema.ts';
-import { setState, ui, undoable } from './context.ts';
+import { reload, setState, ui, undoable } from './context.ts';
 import { openForm } from './dialogs.ts';
+import { openRuleForm, ruleText } from './rule-form.ts';
 import { button, h, toast } from './dom.ts';
 
-function saveRules(rules: Rule[]): Promise<AppState> {
-  return api<AppState>('PATCH', '/api/settings', { watchlist_rules: rules }, ui.data.revision);
+function saveRules(rules: Rule[], revision = ui.data.revision): Promise<AppState> {
+  return api<AppState>('PATCH', '/api/settings', { watchlist_rules: rules }, revision);
 }
 
 function ruleForm(current: Rule | null, index: number | null, after: () => void): void {
-  openForm({
-    title: current ? 'Edit global rule' : 'Add global watchlist rule',
-    fields: [
-      { name: 'match', label: 'Text to look for', value: current?.match, required: true, placeholder: 'ransomware, or CVE-\\d{4}-\\d+', hint: 'Checked against the title and the summary of every feed article, ignoring case.' },
-      { name: 'regex', label: 'Regular expression', type: 'checkbox', value: current?.regex ?? false },
-      { name: 'action', label: 'When it matches', type: 'select', value: current?.action ?? 'highlight', options: [['highlight', 'Highlight the article'], ['hide', 'Hide the article']] },
-      { name: 'label', label: 'Badge text (optional)', value: current?.label, hint: 'Shown next to highlighted articles. Defaults to the text above.' },
-    ],
-    onSubmit: async (values) => {
-      const rules = [...ui.data.settings.watchlist_rules];
-      rules[index ?? rules.length] = { match: values.match, regex: values.regex === 'true', action: values.action as Rule['action'], label: values.label || '' };
-      setState(await saveRules(rules));
-      after();
-    },
+  const { revision } = ui.data;
+  const rules = ui.data.settings.watchlist_rules;
+  openRuleForm(current ? 'Edit global rule' : 'Add global watchlist rule', current, async (rule) => {
+    const next = [...rules];
+    next[index ?? next.length] = rule;
+    setState(await saveRules(next, revision));
+    after();
   });
 }
 
@@ -53,17 +47,22 @@ export function watchlistRulesDialog(): void {
   let testText = '';
 
   const draw = () => {
+    // Changes below start from this list, so they are only saved if nobody else changed it since.
     const rules = ui.data.settings.watchlist_rules;
+    const { revision } = ui.data;
     const move = (index: number, by: number) => {
       const next = [...rules];
       next.splice(index + by, 0, ...next.splice(index, 1));
-      void saveRules(next)
+      void saveRules(next, revision)
         .then((state) => {
           setState(state);
           draw();
           toast('Rule order saved');
         })
-        .catch((error: Error) => toast(error.message));
+        .catch((error: Error) => {
+          toast(error.message);
+          void reload().then(draw, () => {});
+        });
     };
     const remove = (rule: Rule, index: number) => {
       openForm({
@@ -72,7 +71,7 @@ export function watchlistRulesDialog(): void {
         onSubmit: async () => {
           await undoable(
             `Removed rule “${rule.label || rule.match}”`,
-            () => saveRules(rules.filter((_, i) => i !== index)),
+            () => saveRules(rules.filter((_, i) => i !== index), revision),
             () => saveRules(rules),
           );
           draw();
@@ -109,7 +108,7 @@ export function watchlistRulesDialog(): void {
                 h(
                   'li',
                   { class: 'row' },
-                  h('span', { class: 'truncate text-sm', title: rule.regex ? 'Regular expression' : 'Text' }, `${rule.action === 'hide' ? 'Hide' : 'Highlight'}: ${rule.match}`),
+                  h('span', { class: 'truncate text-sm', title: rule.regex ? 'Regular expression' : 'Text' }, ruleText(rule)),
                   h(
                     'span',
                     { class: 'row-tools' },
