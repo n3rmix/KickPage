@@ -403,7 +403,9 @@
 [data-theme='ember'] .widget-bare { background: none !important; box-shadow: none; }
 [data-theme='ember'] .widget-bare .widget-body { padding: 0; }
 [data-theme='ember'] .widget-bare .search-input { background: none; }
-[data-theme='ember'] .widget-tools .btn-icon { border-color: transparent; background: transparent; }
+[data-theme='ember'] :is(.widget-tools .btn-icon, #sidebar-toggle) { border-color: transparent; background: transparent; }
+[data-theme='ember'] .sidebar #sidebar-toggle:not([hidden]) + .widget .widget-header { padding-right: 2.9rem; }
+[data-theme='ember'] #sidebar-toggle { top: calc(var(--gap) + 0.8rem); right: 0.9rem; }
 
 /* Small mono tags, as on the site. */
 [data-theme='ember'] .chip,
@@ -702,7 +704,9 @@ html.compact .credits-footer { display: none; }
 .briefing-sources { display: flex; flex-wrap: wrap; gap: 0 0.7rem; margin-top: 0.15rem; }
 
 /* ---- news ticker ----------------------------------------------------------- */
-.news-ticker { display: flex; align-items: center; gap: 0.6rem; padding: 0.55rem 0 0.35rem; }
+/* A solid bar of its own, so headlines stay readable over a background image. */
+.news-ticker { display: flex; align-items: center; gap: 0.6rem; margin-top: 0.75rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); padding: 0.45rem 0.7rem; }
+html.compact .news-ticker { margin-top: 0.5rem; padding-block: 0.25rem; }
 .ticker-label { flex: none; display: inline-flex; align-items: center; gap: 0.35rem; border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent); border-radius: 999px; background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); padding: 0.1rem 0.55rem; font-size: 0.65rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; }
 .ticker-label::before { content: ''; width: 0.4rem; height: 0.4rem; border-radius: 999px; background: var(--accent); animation: ticker-blink 1.4s ease-in-out infinite; }
 .ticker-viewport { flex: 1; min-width: 0; overflow: hidden; mask-image: linear-gradient(to right, transparent, #000 2.5rem, #000 calc(100% - 2.5rem), transparent); }
