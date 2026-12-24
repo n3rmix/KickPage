@@ -1,18 +1,23 @@
 import DOMPurify from 'dompurify';
 import { marked } from 'marked';
 import type { Widget } from '../../../server/schema.ts';
-import { api } from '../api.ts';
-import { rerender } from '../context.ts';
+import { ApiError, api } from '../api.ts';
+import { rerenderWidget } from '../context.ts';
 import { button, h, toast } from '../dom.ts';
 import { applyEdit, continueList, countTasks, insertLink, toggleCode, toggleLines, toggleTask, toggleWrap } from './format.ts';
 import type { Edit } from './format.ts';
 
 interface Note {
   content: string;
+  /** Version of the text on the server that `content` is based on. */
+  version?: string;
   loaded: boolean;
   editing: boolean;
   dirty: boolean;
   at: number;
+  /** The server has a different text. Saving waits until you choose one. */
+  conflict: boolean;
+  saving?: Promise<void>;
   timer?: ReturnType<typeof setTimeout>;
 }
 
@@ -51,7 +56,7 @@ function setNoteColor(id: string, color: string): void {
   } catch {
     // Storage can be full or blocked; the color still applies for this page view.
   }
-  rerender();
+  rerenderWidget(id);
 }
 
 function colorPicker(id: string): HTMLElement {
@@ -97,12 +102,14 @@ function setMinimized(id: string, value: boolean): void {
   if (value) minimized.add(id);
   else minimized.delete(id);
   persistMinimized();
-  rerender();
+  rerenderWidget(id);
 }
 
 /** Opens a minimized note before the page scrolls to it. */
 export function revealNote(id: string): void {
-  if (minimized.delete(id)) persistMinimized();
+  if (!minimized.delete(id)) return;
+  persistMinimized();
+  rerenderWidget(id);
 }
 
 interface Tool {
@@ -182,39 +189,97 @@ export function clearNotes(): void {
   for (const note of notes.values()) note.at = 0;
 }
 
-async function save(id: string, note: Note): Promise<void> {
+/** Saves a changed note. `leaving` is for the moment the page closes, when nothing can be awaited. */
+async function save(id: string, note: Note, leaving = false): Promise<void> {
   clearTimeout(note.timer);
-  if (!note.dirty) return;
-  note.dirty = false;
-  try {
-    await api('PUT', `/api/notes/${id}`, { content: note.content });
-  } catch (error) {
-    note.dirty = true;
-    toast(`Note not saved: ${(error as Error).message}`);
+  if (!note.dirty || note.conflict) return;
+  if (note.saving && !leaving) {
+    await note.saving; // one at a time, so that every save knows the version it replaces
+    return save(id, note);
   }
+  note.dirty = false;
+  // While another save is on its way its version is not known yet, so send this last one without.
+  const version = note.saving ? undefined : note.version;
+  const run = api<{ version: string }>('PUT', `/api/notes/${id}`, { content: note.content, version }, undefined, leaving)
+    .then((saved) => void (note.version = saved.version))
+    .catch((error: Error) => {
+      note.dirty = true;
+      if (error instanceof ApiError && error.status === 409) {
+        note.conflict = true;
+        paintConflict(id, note);
+      } else {
+        toast(`Note not saved: ${error.message}`);
+      }
+    })
+    .finally(() => {
+      if (note.saving === run) note.saving = undefined;
+    });
+  note.saving = run;
+  await run;
 }
 
-export const flushNotes = () => Promise.all([...notes].map(([id, note]) => save(id, note)));
+export const flushNotes = (leaving = false) => Promise.all([...notes].map(([id, note]) => save(id, note, leaving)));
 
-async function load(id: string, note: Note): Promise<void> {
-  if (note.editing || note.dirty || Date.now() - note.at < 10_000) return;
+/** Asks which text to keep. Updated in place, so it never interrupts typing. */
+function conflictSlot(id: string, note: Note): HTMLElement {
+  const slot = h('div', { class: 'note-conflict', role: 'alert' });
+  if (!note.conflict) return slot;
+  slot.append(
+    h(
+      'div',
+      { class: 'badge-error' },
+      h('p', {}, 'This note was changed somewhere else. Your text is not saved yet.'),
+      h(
+        'div',
+        { class: 'mt-1 flex flex-wrap gap-2' },
+        button('Keep my text', () => {
+          note.conflict = false;
+          note.version = undefined; // replaces whatever is there
+          paintConflict(id, note);
+          void save(id, note);
+        }),
+        button('Load the other text', async () => {
+          note.conflict = false;
+          note.dirty = false;
+          paintConflict(id, note);
+          await load(id, note, true);
+          rerenderWidget(id);
+        }),
+      ),
+    ),
+  );
+  return slot;
+}
+
+function paintConflict(id: string, note: Note): void {
+  document.querySelector(`[data-id="${id}"] .note-conflict`)?.replaceWith(conflictSlot(id, note));
+}
+
+async function load(id: string, note: Note, force = false): Promise<void> {
+  if (note.dirty || note.saving || (!force && (note.editing || Date.now() - note.at < 10_000))) return;
   note.at = Date.now();
+  const before = note.version;
   try {
-    const { content } = await api<{ content: string }>('GET', `/api/notes/${id}`);
+    const { content, version } = await api<{ content: string; version: string }>('GET', `/api/notes/${id}`);
+    // Typing or a save in the meantime makes this answer out of date.
+    if (note.dirty || note.saving || note.version !== before || (note.editing && !force)) return;
     const changed = !note.loaded || content !== note.content;
-    if (note.editing || note.dirty) return;
-    note.content = content;
-    note.loaded = true;
-    if (changed) rerender();
+    Object.assign(note, { content, version, loaded: true });
+    if (changed) rerenderWidget(id);
   } catch (error) {
     toast((error as Error).message);
   }
 }
 
+/** Picks up changes made on other devices, for the notes on screen. */
+export function refreshNotes(): void {
+  for (const [id, note] of notes) if (document.querySelector(`[data-id="${id}"]`)) void load(id, note);
+}
+
 export function notesBody(widget: Extract<Widget, { type: 'notes' }>): HTMLElement {
   const { id } = widget;
   let note = notes.get(id);
-  if (!note) notes.set(id, (note = { content: '', loaded: false, editing: false, dirty: false, at: 0 }));
+  if (!note) notes.set(id, (note = { content: '', loaded: false, editing: false, dirty: false, at: 0, conflict: false }));
   const current = note;
   void load(id, current);
 
@@ -237,13 +302,14 @@ export function notesBody(widget: Extract<Widget, { type: 'notes' }>): HTMLEleme
     return h(
       'div',
       {},
+      conflictSlot(id, current),
       toolbar(area),
       area,
       h('p', { class: 'muted mt-1 text-xs' }, 'Markdown. Ctrl+B bold, Ctrl+I italic, Ctrl+K link. Enter continues a list.'),
       button('Done', () => {
         current.editing = false;
         void save(id, current);
-        rerender();
+        rerenderWidget(id);
       }, { class: 'mt-2' }),
     );
   }
@@ -253,12 +319,14 @@ export function notesBody(widget: Extract<Widget, { type: 'notes' }>): HTMLEleme
     'aria-expanded': String(!isMinimized),
     title: isMinimized ? 'Show this note' : 'Hide this note',
   });
-  const write = button('Write', () => {
+  const write = button('Write', async (event) => {
+    (event.currentTarget as HTMLButtonElement).disabled = true;
+    await load(id, current, true); // start from the newest text, which may come from another device
     current.editing = true;
-    rerender();
+    rerenderWidget(id);
     document.querySelector<HTMLTextAreaElement>(`[data-id="${id}"] textarea`)?.focus();
   });
-  if (isMinimized) return h('div', { class: 'flex gap-2' }, toggle, write);
+  if (isMinimized) return h('div', {}, conflictSlot(id, current), h('div', { class: 'flex gap-2' }, toggle, write));
 
   const view = h('div', { class: 'markdown' });
   view.append(markdown(current.content || '*Empty note.*'));
@@ -281,5 +349,5 @@ export function notesBody(widget: Extract<Widget, { type: 'notes' }>): HTMLEleme
   } else {
     boxes.forEach((box) => (box.disabled = true)); // includes raw <input> typed into the note
   }
-  return h('div', {}, view, h('div', { class: 'mt-2 flex flex-wrap items-center gap-2' }, write, toggle, colorPicker(id)));
+  return h('div', {}, conflictSlot(id, current), view, h('div', { class: 'mt-2 flex flex-wrap items-center gap-2' }, write, toggle, colorPicker(id)));
 }

@@ -5,14 +5,14 @@ import type { AppState } from './api.ts';
 import { openMenu } from './dialogs.ts';
 import { openNotesSearch } from './notes-search.ts';
 import { showLogin } from './login.ts';
-import { change, onRender, reload, rerender, setState, ui } from './context.ts';
+import { change, onRender, onRenderWidget, onReset, reload, rerender, resetCaches, setState, ui } from './context.ts';
 import { button, emptyState, h, relativeTime, toast } from './dom.ts';
 import { openShortcutsHelp } from './shortcuts.ts';
 import { THEME_NAMES } from './labels.ts';
 import * as manage from './manage.ts';
 import './styles.css';
 import { bookmarksBody, checkBookmarks } from './widgets/bookmarks.ts';
-import { clearNotes, flushNotes, noteColorClass, notesBody } from './widgets/notes.ts';
+import { clearNotes, flushNotes, noteColorClass, notesBody, refreshNotes } from './widgets/notes.ts';
 import { clearCredits, loadCredits, openrouterBody } from './widgets/openrouter.ts';
 import { clearFeedCache, loadFeeds, markAllRead, paintNewsTicker, rssBody, showNewest } from './widgets/rss.ts';
 import { searchBody } from './widgets/search.ts';
@@ -181,9 +181,7 @@ function toggleEdit(): void {
 
 async function reloadConfig(): Promise<void> {
   try {
-    clearFeedCache();
-    clearNotes();
-    clearCredits();
+    resetCaches();
     setState(await api('POST', '/api/reload'));
     toast(ui.data.config_error ? 'The config files have errors' : 'Configuration reloaded');
   } catch (error) {
@@ -460,14 +458,62 @@ function dropTarget(event: Event | undefined): string | undefined {
   return document.elementFromPoint(point.clientX, point.clientY)?.closest<HTMLElement>('[data-drop-category]')?.dataset.dropCategory;
 }
 
+// ---- card reuse ---------------------------------------------------------------
+interface Drawn {
+  signature: string;
+  element: HTMLElement;
+}
+/** The cards on screen. A render only rebuilds those whose configuration changed. */
+let cards = new Map<string, Drawn>();
+
+/** Everything outside the widget's own live data that its card shows. */
+function signatureOf(widget: Widget): string {
+  const { settings, categories } = ui.data;
+  return JSON.stringify([
+    { ...widget, order: 0 },
+    categories.find((c) => c.id === widget.category_id)?.name,
+    ui.category === 'all',
+    ui.editing,
+    widget.type === 'rss' && settings.watchlist_rules,
+    widget.type === 'bookmarks' && settings.show_favicons,
+  ]);
+}
+
+function cardFor(widget: Widget): Drawn {
+  const signature = signatureOf(widget);
+  const drawn = cards.get(widget.id);
+  return drawn?.signature === signature ? drawn : { signature, element: card(widget) };
+}
+
+/** Redraws a single card in place. */
+function renderWidget(id: string): void {
+  const drawn = cards.get(id);
+  const widget = ui.data?.widgets.find((w) => w.id === id);
+  if (!drawn || !widget) return;
+  cards.delete(id);
+  if (dragging() || (typing() && drawn.element.contains(document.activeElement))) {
+    deferred = true; // forgotten above, so the render that catches up builds it anew
+    return;
+  }
+  const next = cardFor(widget);
+  drawn.element.replaceWith(next.element);
+  cards.set(id, next);
+  applyFilter();
+}
+
 function grid(): void {
   sortable?.destroy();
   sortable = null;
   const board = $('grid');
   const widgets = visibleWidgets();
   board.classList.toggle('editing', ui.editing);
-  board.replaceChildren(...widgets.map(card));
+  const next = widgets.map(cardFor);
+  cards = new Map(next.map((entry) => [entry.element.dataset.id!, entry]));
+  // Leave cards that stay in place alone: moving them would reset their scroll position.
+  const elements = next.map((entry) => entry.element);
+  if (board.childElementCount !== elements.length || elements.some((element, i) => board.children[i] !== element)) board.replaceChildren(...elements);
   if (!widgets.length) {
+    cards.clear();
     board.replaceChildren(h('div', { class: 'empty' }, emptyState('Nothing here yet.', 'Add widget', manage.addWidgetDialog)));
     return;
   }
@@ -497,6 +543,8 @@ function grid(): void {
         rerender();
       } else if (gridIds().join() !== before) {
         void change('PUT', '/api/layout', { ids: gridIds() });
+      } else if (deferred) {
+        render();
       }
     },
   });
@@ -504,6 +552,7 @@ function grid(): void {
 
 // ---- render -----------------------------------------------------------------
 let deferred = false;
+const dragging = () => document.body.classList.contains('dragging');
 const typing = () => document.activeElement?.matches('#grid input, #grid textarea, .filter-input') ?? false;
 
 function render(): void {
@@ -513,8 +562,8 @@ function render(): void {
   banner.textContent = ui.data.config_error
     ? `Config files have errors; showing the last valid version. UI saves are blocked until fixed.\n${ui.data.config_error}`
     : '';
-  // Do not rebuild under someone's fingers; catch up when the field loses focus.
-  if (typing()) {
+  // Do not rebuild under someone's fingers; catch up when the field loses focus or the card is dropped.
+  if (typing() || dragging()) {
     deferred = true;
     return;
   }
@@ -526,7 +575,7 @@ function render(): void {
 }
 
 async function checkForChanges(): Promise<void> {
-  if (document.hidden) return;
+  if (document.hidden || !ui.data) return;
   try {
     const latest = await api<Pick<AppState, 'revision' | 'config_error'>>('GET', '/api/revision');
     if (latest.revision !== ui.data.revision || latest.config_error !== ui.data.config_error) await reload();
@@ -557,19 +606,33 @@ document.addEventListener('keydown', (event) => {
   else if (/^[0-9]$/.test(event.key) && ids[Number(event.key)]) selectCategory(ids[Number(event.key)]);
 });
 
-document.addEventListener('focusout', () => setTimeout(() => deferred && !typing() && render()));
-window.addEventListener('pagehide', flushNotes);
-window.addEventListener('focus', () => void checkForChanges());
+document.addEventListener('focusout', () => setTimeout(() => deferred && !typing() && !dragging() && render()));
+window.addEventListener('pagehide', () => void flushNotes(true));
+window.addEventListener('focus', () => {
+  void checkForChanges();
+  refreshNotes();
+});
+document.addEventListener('visibilitychange', () => {
+  // Hiding is the last moment that is sure to be noticed on phones, so save now.
+  if (document.hidden) return void flushNotes();
+  void checkForChanges();
+  refreshNotes();
+  refreshFeeds();
+});
 window.addEventListener('hashchange', () => {
+  if (!ui.data) return;
   const id = location.hash.slice(1);
   selectCategory(ui.data.categories.some((c) => c.id === id) ? id : 'all');
 });
 
 setInterval(() => void checkForChanges(), 10_000);
-setInterval(() => {
+/** Updates relative times and stale feeds. Hidden tabs wait until they are shown again. */
+function refreshFeeds(): void {
+  if (!ui.data || document.hidden) return;
   document.querySelectorAll<HTMLElement>('time[data-time]').forEach((n) => (n.textContent = relativeTime(n.dataset.time!)));
   for (const widget of visibleWidgets()) if (widget.type === 'rss') void loadFeeds(widget);
-}, 60_000);
+}
+setInterval(refreshFeeds, 60_000);
 
 applyCompact();
 // System theme can switch between light and dark while the page is open.
@@ -577,6 +640,13 @@ matchMedia('(prefers-color-scheme: light)').addEventListener('change', () => {
   if (ui.data?.settings.theme === 'system') applyTheme(ui.data.settings);
 });
 onRender(render);
+onRenderWidget(renderWidget);
+onReset(() => {
+  clearFeedCache();
+  clearNotes();
+  clearCredits();
+  cards.clear();
+});
 setUnauthorizedHandler(showLogin);
 try {
   const session = await api<{ required: boolean; authenticated: boolean }>('GET', '/api/auth/status');

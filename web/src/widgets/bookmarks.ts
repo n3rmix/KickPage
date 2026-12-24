@@ -1,6 +1,6 @@
 import type { Bookmark, Widget } from '../../../server/schema.ts';
 import { api } from '../api.ts';
-import { change, rerender, setState, ui, undoable } from '../context.ts';
+import { change, rerenderWidget, setState, ui, undoable } from '../context.ts';
 import { openForm } from '../dialogs.ts';
 import { button, emptyState, h, toast } from '../dom.ts';
 
@@ -9,6 +9,7 @@ type BookmarksWidget = Extract<Widget, { type: 'bookmarks' }>;
 interface LinkCheck {
   url: string;
   ok: boolean;
+  blocked: boolean;
   status: number | null;
   detail: string;
 }
@@ -26,8 +27,10 @@ export async function checkBookmarks(widget: BookmarksWidget): Promise<void> {
     const { results } = await api<{ results: LinkCheck[] }>('POST', '/api/bookmarks/check', { widget_id: widget.id });
     entry.results = new Map(results.map((result) => [result.url, result]));
     if (results.length) {
-      const dead = results.filter((result) => !result.ok).length;
-      toast(`${results.length} link${results.length === 1 ? '' : 's'} checked, ${dead} failed`);
+      const dead = results.filter((result) => !result.ok && !result.blocked).length;
+      const blocked = results.filter((result) => result.blocked).length;
+      const count = results.length - blocked;
+      toast(`${count} link${count === 1 ? '' : 's'} checked, ${dead} failed${blocked ? `, ${blocked} private not checked` : ''}`);
     } else {
       toast('No http(s) links to check');
     }
@@ -35,7 +38,7 @@ export async function checkBookmarks(widget: BookmarksWidget): Promise<void> {
     toast((error as Error).message);
   }
   entry.busy = false;
-  rerender();
+  rerenderWidget(widget.id);
 }
 
 function icon(link: Bookmark): HTMLElement {
@@ -50,6 +53,14 @@ function icon(link: Bookmark): HTMLElement {
   // The favicon comes straight from the bookmarked site; no third-party icon service is involved.
   if (ui.data.settings.show_favicons && /^https?:/i.test(link.url)) return image(new URL('/favicon.ico', link.url).href);
   return letter();
+}
+
+function checkBadge(result: LinkCheck | undefined): HTMLElement | false {
+  if (!result || result.ok) return false;
+  if (result.blocked) {
+    return h('span', { class: 'chip', title: 'The server does not contact private addresses, so this link was not tested.' }, 'Not checked');
+  }
+  return h('span', { class: 'badge-error', title: result.detail }, result.status ? `Dead · HTTP ${result.status}` : 'Unreachable');
 }
 
 function linkForm(widget: BookmarksWidget, index: number | null): void {
@@ -103,12 +114,7 @@ export function bookmarksBody(widget: BookmarksWidget): HTMLElement {
               link.description && h('span', { class: 'block truncate muted text-xs' }, link.description),
             ),
           ),
-          checked?.get(link.url)?.ok === false &&
-            h(
-              'span',
-              { class: 'badge-error', title: checked.get(link.url)!.detail },
-              checked.get(link.url)!.status ? `Dead · HTTP ${checked.get(link.url)!.status}` : 'Unreachable',
-            ),
+          checkBadge(checked?.get(link.url)),
           ui.editing &&
             h(
               'span',

@@ -119,7 +119,7 @@ npm start
 ```
 
 Development: `npm run dev` (API) and `npm run dev:web` (Vite with hot reload) in two terminals.
-Checks: `npm test` and `npm run typecheck`.
+Checks: `npm test` and `npm run typecheck`. GitHub Actions runs both, and the build, on every push and pull request.
 
 ## Environment variables
 
@@ -346,7 +346,7 @@ every 5 seconds). Old `interval_minutes` values in `widgets.yaml` are ignored.
   the keyboard, and the `1×` button cycles the width.
 - **Check links**: a bookmarks widget has a **Check links** button. The server tests each http(s) link and
   marks dead ones (for example `HTTP 404`). Links use the same address rules as feeds, so private addresses
-  need `ALLOW_PRIVATE_RSS_URLS=true`. Links with other schemes such as `mailto:` are skipped.
+  show **Not checked** unless you set `ALLOW_PRIVATE_RSS_URLS=true`. Links with other schemes such as `mailto:` are skipped.
 - **Data menu** (in the settings dialog: top bar **Settings** → toolbar **Settings**): import a browser bookmarks file (Chrome, Firefox, Edge and Safari exports; each folder
   becomes a widget, or choose an existing widget), export your bookmarks (same format, importable
   anywhere) or your feeds (OPML), export or import everything (see
@@ -360,6 +360,7 @@ every 5 seconds). Old `interval_minutes` values in `widgets.yaml` are ignored.
   Checkboxes in a note can be ticked directly in the rendered view. **Minimize** folds a note to a small
   **Show** button; KickPage remembers this in the browser. **Search notes** in the header searches the text
   of all notes; click a result to jump to that note. A minimized note opens when you jump to it.
+  If a note was changed on another device while you were writing, KickPage asks which text to keep.
 
 ## Themes
 

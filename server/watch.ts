@@ -1,5 +1,6 @@
 /** Watchlist rules for feed articles: highlight what matters, hide the noise. */
 import { matchAll } from './regex.ts';
+import type { FeedItem } from './feed.ts';
 import type { Rule } from './schema.ts';
 
 export interface RuleResult {
@@ -31,4 +32,27 @@ export function applyRules(items: { title: string; snippet: string }[], rules: R
     });
   }
   return result;
+}
+
+/** Remembers the last verdict per widget, so an unchanged feed is not matched again on every request. */
+export class RuleCache {
+  #entries = new Map<string, { feeds: { items: FeedItem[] }[]; rules: string; result: RuleResult }>();
+
+  /** Feed entries are replaced on every fetch and never changed in place, so identity shows whether one is new. */
+  apply(widgetId: string, feeds: { items: FeedItem[] }[], rules: Rule[]): RuleResult {
+    const signature = JSON.stringify(rules);
+    const known = this.#entries.get(widgetId);
+    if (known && known.rules === signature && known.feeds.length === feeds.length && known.feeds.every((feed, i) => feed === feeds[i])) {
+      return known.result;
+    }
+    const result = applyRules(feeds.flatMap((feed) => feed.items), rules);
+    // A rule that ran out of time may just have hit a busy moment: try it again next time.
+    if (result.broken.length) this.#entries.delete(widgetId);
+    else this.#entries.set(widgetId, { feeds, rules: signature, result });
+    return result;
+  }
+
+  prune(liveWidgets: string[]): void {
+    for (const id of this.#entries.keys()) if (!liveWidgets.includes(id)) this.#entries.delete(id);
+  }
 }

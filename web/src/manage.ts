@@ -2,7 +2,7 @@
 import { ACCENT_NAMES, CATEGORY_COLOR_NAMES, THEME_NAMES, TYPE_NAMES } from './labels.ts';
 import { api } from './api.ts';
 import type { AppState } from './api.ts';
-import { change, setState, ui } from './context.ts';
+import { change, resetCaches, setState, ui } from './context.ts';
 import { openForm } from './dialogs.ts';
 import type { Category, Widget } from '../../server/schema.ts';
 
@@ -149,6 +149,7 @@ export function restoreDialog(): void {
       const file = files.zip;
       if (!file) throw new Error('Choose a backup file');
       const result = await api<RestoreResult>('POST', '/api/restore', file.slice(0, file.size, 'application/zip'));
+      resetCaches(); // notes and read markers changed too, not only the configuration
       setState(result);
       const { summary } = result;
       openForm({
@@ -286,6 +287,7 @@ export function deleteCategoryDialog(category: Category): void {
 
 export function settingsDialog(options: { onReload: () => void; onData: () => void }): void {
   const s = ui.data.settings;
+  const revision = ui.data.revision;
   openForm({
     title: 'Settings',
     actions: [
@@ -392,7 +394,7 @@ export function settingsDialog(options: { onReload: () => void; onData: () => vo
         card_opacity: Number(v.card_opacity),
         rss_refresh_minutes: Number(v.rss_refresh_minutes),
         http_timeout_seconds: Number(v.http_timeout_seconds),
-      });
+      }, revision);
       for (const [url, blob] of prepared) next = await api<AppState>('POST', url, blob);
       if (v.remove_background === 'true' && s.background_image && !files.background) next = await api<AppState>('DELETE', '/api/background');
       if (v.remove_background_light === 'true' && s.background_image_light && !files.background_light) {

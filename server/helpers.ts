@@ -1,9 +1,11 @@
 /** Small helpers shared by the API route modules. */
 import { randomBytes } from 'node:crypto';
-import type { z } from 'zod';
+import { z } from 'zod';
 import { HttpError } from './errors.ts';
-import { ALL_CATEGORY, ConfigError, formatIssues } from './schema.ts';
+import { ALL_CATEGORY, ConfigError, ID_PATTERN, formatIssues } from './schema.ts';
 import type { ConfigBundle, Widget } from './schema.ts';
+
+export const idList = z.strictObject({ ids: z.array(z.string().regex(ID_PATTERN)).max(1000) });
 
 export function parseBody<T extends z.ZodType>(schema: T, value: unknown): z.infer<T> {
   const result = schema.safeParse(value);

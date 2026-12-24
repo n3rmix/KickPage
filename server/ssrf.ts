@@ -52,6 +52,10 @@ export function isPublicAddress(ip: string): boolean {
 }
 
 export class FetchError extends Error {
+  /** True when the address policy refused the target, so nothing was contacted. */
+  get blocked(): boolean {
+    return this.message === BLOCKED;
+  }
   constructor(message: string) {
     super(message);
     this.name = 'FetchError';
