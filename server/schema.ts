@@ -7,7 +7,7 @@ export const ALL_CATEGORY = 'all';
 export const THEMES = ['dark', 'light', 'system', 'ember', 'retro-terminal'] as const;
 export const ACCENTS = ['green', 'amber', 'cyan'] as const;
 export const CATEGORY_COLORS = ['orange', 'amber', 'green', 'blue', 'purple', 'pink', 'red', 'gray'] as const;
-export const WIDGET_TYPES = ['bookmarks', 'rss', 'search', 'notes', 'status', 'openrouter'] as const;
+export const WIDGET_TYPES = ['bookmarks', 'rss', 'search', 'notes', 'status', 'openrouter', 'briefing'] as const;
 
 const SAFE_LINK_PROTOCOLS = new Set(['http:', 'https:', 'mailto:', 'ftp:', 'ssh:']);
 
@@ -68,6 +68,8 @@ export const settingsSchema = z.strictObject({
   default_category: id.default(ALL_CATEGORY),
   rss_refresh_minutes: z.number().int().min(1).max(10080).default(30),
   http_timeout_seconds: z.number().int().min(1).max(120).default(10),
+  /** Look up CVE ids found in articles at the CVE Program, FIRST (EPSS) and CISA (KEV). */
+  cve_details: z.boolean().default(true),
   /** Watchlist rules that apply to every RSS widget, before its own rules. */
   watchlist_rules: z.array(ruleSchema).max(50).default([]),
 });
@@ -107,6 +109,8 @@ const rssSettings = z.strictObject({
   feeds: z.array(feedSchema).max(100).default([]),
   rules: z.array(ruleSchema).max(50).default([]),
   hide_read: z.boolean().default(false),
+  /** Show articles of different feeds about the same story as one entry. */
+  group_stories: z.boolean().default(true),
 });
 const searchUrl = z
   .string()
@@ -176,6 +180,29 @@ const openrouterSettings = z.preprocess((value) => {
   return value;
 }, z.strictObject({}));
 
+function isTimeZone(value: string): boolean {
+  try {
+    new Intl.DateTimeFormat('en', { timeZone: value });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+const briefingSettings = z.strictObject({
+  /** Write one every day at `time`. Off by default, because it sends article texts out and costs money. */
+  automatic: z.boolean().default(false),
+  time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'must be a time like 07:00').default('07:00'),
+  /** IANA name such as Europe/Berlin. Empty uses the zone of the server. */
+  time_zone: z.string().max(60).refine((v) => !v || isTimeZone(v), 'must be a time zone like Europe/Berlin').default(''),
+  /** Only RSS widgets of this category. Empty uses all of them. */
+  from_category: z.union([z.literal(''), id]).default(''),
+  model: z.string().trim().regex(/^[a-z0-9][\w.-]*\/[\w.:-]{1,100}$/i, 'must be an OpenRouter model id like vendor/model').default('anthropic/claude-haiku-4.5'),
+  stories: z.number().int().min(1).max(10).default(5),
+  language: z.string().trim().min(1).max(40).default('English'),
+  daily_budget_usd: z.number().min(0.01).max(20).default(0.1),
+});
+
 export const widgetSchema = z.discriminatedUnion('type', [
   z.strictObject({ ...widgetBase, type: z.literal('bookmarks'), settings: bookmarksSettings.prefault({}) }),
   z.strictObject({ ...widgetBase, type: z.literal('rss'), settings: rssSettings.prefault({}) }),
@@ -183,6 +210,7 @@ export const widgetSchema = z.discriminatedUnion('type', [
   z.strictObject({ ...widgetBase, type: z.literal('notes'), settings: notesSettings.prefault({}) }),
   z.strictObject({ ...widgetBase, type: z.literal('status'), settings: statusSettings.prefault({}) }),
   z.strictObject({ ...widgetBase, type: z.literal('openrouter'), settings: openrouterSettings.prefault({}) }),
+  z.strictObject({ ...widgetBase, type: z.literal('briefing'), settings: briefingSettings.prefault({}) }),
 ]);
 
 export const categoriesFileSchema = z.strictObject({ categories: z.array(categorySchema).min(1).max(50) });

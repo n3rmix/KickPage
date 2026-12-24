@@ -5,6 +5,7 @@
 import { decodeHTML, decodeXML } from 'entities';
 import { XMLParser } from 'fast-xml-parser';
 import { Parser } from 'htmlparser2';
+import { findCves } from './cve.ts';
 
 export interface FeedItem {
   id: string;
@@ -12,6 +13,8 @@ export interface FeedItem {
   link: string;
   published: string | null;
   snippet: string;
+  /** CVE ids in the title and the full text, which is longer than the snippet. */
+  cves?: string[];
 }
 
 export interface ParsedFeed {
@@ -28,6 +31,7 @@ export class FeedParseError extends Error {
 
 const MAX_ITEMS = 100;
 const SNIPPET_LENGTH = 220;
+const MAX_ITEM_CVES = 20;
 
 const parserOptions = {
   ignoreAttributes: false,
@@ -116,13 +120,19 @@ function isoDate(value: unknown): string | null {
   return Number.isNaN(time) ? null : new Date(time).toISOString();
 }
 
+/** Ids in the full text. Left out when there are none, to keep the cache small. */
+function cvesIn(...parts: unknown[]): { cves?: string[] } {
+  const cves = findCves(parts.map((part) => xmlText(rawText(part))).join('\n')).slice(0, MAX_ITEM_CVES);
+  return cves.length ? { cves } : {};
+}
+
 function rssItem(item: Node, base: string): FeedItem {
   const guid = xmlText(rawText(item.guid)).trim();
   const permalink = (item.guid as Node | undefined)?.['@_isPermaLink'] !== 'false' && /^https?:/i.test(guid);
   const link = httpLink(xmlText(rawText(item.link)).trim() || (permalink ? guid : ''), base);
   const snippet = truncate(htmlToText(xmlText(rawText(item.description ?? item['content:encoded']))), SNIPPET_LENGTH);
   const title = titleText(item.title) || truncate(snippet, 80) || '(untitled)';
-  return { id: guid || link || title, title, link, published: isoDate(item.pubDate ?? item['dc:date']), snippet };
+  return { id: guid || link || title, title, link, published: isoDate(item.pubDate ?? item['dc:date']), snippet, ...cvesIn(item.title, item.description, item['content:encoded']) };
 }
 
 function atomItem(entry: Node, base: string): FeedItem {
@@ -132,7 +142,7 @@ function atomItem(entry: Node, base: string): FeedItem {
   const snippet = truncate(htmlToText(xmlText(rawText(entry.summary ?? entry.content))), SNIPPET_LENGTH);
   const title = titleText(entry.title) || truncate(snippet, 80) || '(untitled)';
   const id = xmlText(rawText(entry.id)).trim();
-  return { id: id || link || title, title, link, published: isoDate(entry.published ?? entry.updated), snippet };
+  return { id: id || link || title, title, link, published: isoDate(entry.published ?? entry.updated), snippet, ...cvesIn(entry.title, entry.summary, entry.content) };
 }
 
 export function decodeBody(body: Buffer, contentType = ''): string {

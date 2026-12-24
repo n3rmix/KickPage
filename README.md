@@ -136,7 +136,7 @@ Checks: `npm test` and `npm run typecheck`. GitHub Actions runs both, and the bu
 | `KICKPAGE_SESSION_DAYS` | `30` | How long a sign-in lasts |
 | `TRUST_PROXY` | `false` | `true` behind a reverse proxy that sets `X-Forwarded-For`/`-Proto` (login rate limit, `Secure` cookie) |
 | `STATUS_ALLOW_CIDRS` | unset | Private networks the [status widget](#status-checks) may check, e.g. `192.168.0.0/16,10.0.0.5` |
-| `OPENROUTER_API_KEY` | unset | OpenRouter API key for the [OpenRouter credits widget](#openrouter-credits) |
+| `OPENROUTER_API_KEY` | unset | OpenRouter API key for the [OpenRouter credits widget](#openrouter-credits) and the [AI briefing](#ai-briefing) |
 
 `start.sh` also reads a `.env` file next to it (copy `.env.example`); variables already in the environment
 win. With Docker Compose, a `.env` file next to `docker-compose.yml` fills in the `${...}` values there.
@@ -213,6 +213,7 @@ IDs use lowercase letters, digits, `-` and `_`.
 | `default_category` | `all` | `all` or a category id |
 | `rss_refresh_minutes` | `30` | 1 to 10080 |
 | `http_timeout_seconds` | `10` | 1 to 120 |
+| `cve_details` | `true` | Look up [CVE ids](#stories-and-cve-details) found in articles |
 | `watchlist_rules` | `[]` | Watchlist rules that apply to every RSS widget (same fields as `rules` on a widget) |
 
 ### `categories.yaml`
@@ -227,7 +228,7 @@ categories:
 ```yaml
 widgets:
   - id: news-security
-    type: rss              # bookmarks | rss | search | notes | status | openrouter
+    type: rss              # bookmarks | rss | search | notes | status | openrouter | briefing
     title: Security news
     category_id: security
     order: 4               # position in the grid
@@ -243,16 +244,18 @@ widgets:
 | Type | `settings` |
 | --- | --- |
 | `bookmarks` | `links: [{ title, url, description?, icon? }]` (icon: emoji or image URL) |
-| `rss` | `feeds: [{ name, feed_url, max_items?, refresh_interval_override? }]`, `rules?: [{ match, regex?, action?, label? }]`, `hide_read?` |
+| `rss` | `feeds: [{ name, feed_url, max_items?, refresh_interval_override? }]`, `rules?: [{ match, regex?, action?, label? }]`, `hide_read?`, `group_stories?` (default true) |
 | `search` | `url_template` (contains `%s`), `placeholder?`, `routes?: [{ name, prefix \| pattern, transform?, url_template }]` |
 | `status` | `interval_seconds?` (10 to 3600, default 60), `checks: [{ name, type: http, url, expect_status? } \| { name, type: tcp, host, port }]` |
 | `openrouter` | none; the API key is `OPENROUTER_API_KEY` in `.env` |
+| `briefing` | `automatic?`, `time?`, `time_zone?`, `from_category?`, `model?`, `stories?` (1 to 10), `language?`, `daily_budget_usd?` (see [AI briefing](#ai-briefing)) |
 | `notes` | none; text is in `notes/<widget_id>.md` |
 
-`data/cache/` holds fetched feeds. It is safe to delete. While running, the server removes cache files of
+`data/cache/` holds fetched feeds and CVE details. It is safe to delete. While running, the server removes cache files of
 feeds that no widget uses any more: once at start and then about every hour. Feeds that are still in a widget
 keep their cache, and a removed feed fetches again when you add it back. `data/state/` holds which articles
-you have read (`read.json`) and saved (`saved.json`); it is part of the backup.
+you have read (`read.json`) and saved (`saved.json`); both are part of the backup. The latest AI briefing and
+what it cost today (`briefing.json`) are kept there too, but not backed up.
 
 ### Watchlist and read tracking
 
@@ -281,6 +284,38 @@ dialog) hides what you have read. A pattern that is invalid or too slow is repor
 
 The `☆` button on an article saves it (`★` removes it). Saved articles stay in the widget under **Saved
 articles** after they leave the feed. They are kept in `state/saved.json`, which is part of the backup.
+
+### Stories and CVE details
+
+When several feeds of a widget report the same story within three days, it is shown once, with a button such as
+**3 sources** that lists the other reports. Reading or marking one marks the whole story. KickPage compares
+titles, links and CVE ids on your server, without AI. It can be wrong now and then; turn it off per widget with
+**Group the same story from different feeds** in the widget's edit dialog (`group_stories: false`).
+
+CVE ids in the title or text of an article get a badge with the severity (CVSS), the chance of being exploited in
+the next 30 days (EPSS), and **Exploited** or **Ransomware** when CISA lists it as used in attacks. The server
+looks up the ids, and only the ids, in the CVE and CISA lists on GitHub (`raw.githubusercontent.com`) and at FIRST
+(`api.first.org`), about once a day each. Switch it off with **Show details on CVE ids in articles** in the settings.
+
+The `✎` button on an article, or **Add to note** in its preview, adds its title, link, source, date and summary to
+the end of a note you choose. An article that is in the note already is not added twice.
+
+### AI briefing
+
+A `briefing` widget has a model pick the stories that matter most and say in a sentence or two why. It reads the
+unread articles of the last 36 hours, prefers what matches your [watchlist](#watchlist-and-read-tracking), what
+several feeds report and what is being exploited, and leaves out what your rules hide. It needs
+`OPENROUTER_API_KEY` (see [OpenRouter credits](#openrouter-credits)).
+
+- **What leaves your server:** titles, summaries, source names and matching rule labels of up to 60 stories go to
+  OpenRouter and the provider of the model. KickPage only allows providers that do not keep the data for training.
+  If some feeds are private, use **Articles from** to limit the briefing to one category.
+- **When:** only when you press **Create now**, unless you tick **Write one every day**. A time that passed while
+  the server was off is caught up, and a failed attempt is repeated at most twice.
+- **Cost:** before each request KickPage works out the most it can cost from the listed price of the model, and does
+  not start when that is more than what is left of the daily budget (default $0.10). The widget shows what was
+  spent. The budget counts per widget; for a limit that OpenRouter enforces, set one on the API key.
+- The text is written by AI and can be wrong. The links always come from your feeds.
 
 ### Search shortcuts
 

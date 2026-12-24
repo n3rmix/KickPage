@@ -70,7 +70,9 @@ export interface FetchOptions {
   allowPrivate?: boolean;
   /** Address policy, replaceable in tests and for status checks. */
   isAllowed?: (ip: string) => boolean;
-  method?: 'GET' | 'HEAD';
+  method?: 'GET' | 'HEAD' | 'POST';
+  /** Sent with POST. */
+  body?: string;
   /** false: return the status and headers only, without downloading the body. */
   readBody?: boolean;
   /** 0 returns a redirect response as it is. Default 5. */
@@ -139,7 +141,7 @@ function send(url: URL, options: FetchOptions, signal: AbortSignal): Promise<Inc
     };
     const request = (url.protocol === 'https:' ? httpsRequest : httpRequest)(url, requestOptions, resolve);
     request.on('error', reject);
-    request.end();
+    request.end(options.body);
   });
 }
 

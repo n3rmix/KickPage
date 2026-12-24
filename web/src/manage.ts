@@ -4,6 +4,8 @@ import { api } from './api.ts';
 import type { AppState } from './api.ts';
 import { change, resetCaches, setState, ui } from './context.ts';
 import { openForm } from './dialogs.ts';
+import type { Field } from './dialogs.ts';
+import type { BriefingWidget } from '../../server/briefing.ts';
 import type { Category, Widget } from '../../server/schema.ts';
 
 const BACKGROUND_TYPES: Record<string, string> = {
@@ -168,6 +170,34 @@ export function restoreDialog(): void {
   });
 }
 
+/** The fields of a briefing. Names start with b_, so they cannot clash with those of the widget itself. */
+function briefingFields(current: BriefingWidget['settings'] | null, showIf?: Field['showIf']): Field[] {
+  const daily = (v: Record<string, string>) => (!showIf || showIf(v)) && v.b_automatic === 'true';
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const fields: Field[] = [
+    { name: 'b_automatic', label: 'Write one every day', type: 'checkbox', value: current?.automatic ?? false, hint: 'Sends titles and summaries of unread articles to OpenRouter, with your OPENROUTER_API_KEY. Off: only when you press “Create now”.' },
+    { name: 'b_time', label: 'Time', type: 'time', value: current?.time ?? '07:00', required: true, hint: 'If this time has passed today, the first one is written within a minute.', showIf: daily },
+    { name: 'b_time_zone', label: 'Time zone', value: current?.time_zone || zone, placeholder: 'Europe/Berlin', showIf: daily },
+    { name: 'b_from_category', label: 'Articles from', type: 'select', value: current?.from_category ?? '', options: [['', 'All RSS widgets'], ...categoryOptions()] },
+    { name: 'b_stories', label: 'Stories', type: 'number', value: current?.stories ?? 5, min: 1, max: 10, required: true },
+    { name: 'b_language', label: 'Language', value: current?.language ?? 'English', required: true },
+    { name: 'b_model', label: 'OpenRouter model', value: current?.model ?? 'anthropic/claude-haiku-4.5', required: true },
+    { name: 'b_budget', label: 'Most to spend per day (US dollars)', type: 'number', value: current?.daily_budget_usd ?? 0.1, min: 0.01, max: 20, step: 0.01, required: true, hint: 'A briefing that could cost more than what is left is not started.' },
+  ];
+  return showIf ? fields.map((field) => ({ showIf, ...field })) : fields;
+}
+
+const briefingSettings = (v: Record<string, string>) => ({
+  automatic: v.b_automatic === 'true',
+  time: v.b_time,
+  time_zone: v.b_time_zone,
+  from_category: v.b_from_category,
+  stories: Number(v.b_stories),
+  language: v.b_language,
+  model: v.b_model,
+  daily_budget_usd: Number(v.b_budget),
+});
+
 export function addWidgetDialog(): void {
   openForm({
     title: 'Add widget',
@@ -184,6 +214,7 @@ export function addWidgetDialog(): void {
         required: true,
         showIf: (v) => v.type === 'search',
       },
+      ...briefingFields(null, (v) => v.type === 'briefing'),
     ],
     onSubmit: async (v) => {
       setState(
@@ -192,7 +223,7 @@ export function addWidgetDialog(): void {
           title: v.title,
           category_id: v.category_id,
           span: Number(v.span),
-          settings: v.type === 'search' ? { url_template: v.url_template } : {},
+          settings: v.type === 'search' ? { url_template: v.url_template } : v.type === 'briefing' ? briefingSettings(v) : {},
         }),
       );
     },
@@ -218,6 +249,8 @@ export function editWidgetDialog(widget: Widget): void {
         : []),
       ...(status ? [{ name: 'interval_seconds', label: 'Check every (seconds)', type: 'number' as const, value: status.interval_seconds, min: 10, max: 3600, required: true }] : []),
       ...(rss ? [{ name: 'hide_read', label: 'Hide articles I have read', type: 'checkbox' as const, value: rss.hide_read }] : []),
+      ...(rss ? [{ name: 'group_stories', label: 'Group the same story from different feeds', type: 'checkbox' as const, value: rss.group_stories }] : []),
+      ...(widget.type === 'briefing' ? briefingFields(widget.settings) : []),
     ],
     onSubmit: async (v) => {
       const next = await api(
@@ -228,7 +261,8 @@ export function editWidgetDialog(widget: Widget): void {
           category_id: v.category_id,
           span: Number(v.span),
           ...(search ? { settings: { url_template: v.url_template, placeholder: v.placeholder } } : {}),
-          ...(rss ? { settings: { hide_read: v.hide_read === 'true' } } : {}),
+          ...(rss ? { settings: { hide_read: v.hide_read === 'true', group_stories: v.group_stories === 'true' } } : {}),
+          ...(widget.type === 'briefing' ? { settings: briefingSettings(v) } : {}),
           ...(status ? { settings: { interval_seconds: Number(v.interval_seconds) } } : {}),
         },
         revision,
@@ -355,6 +389,7 @@ export function settingsDialog(options: { onReload: () => void; onData: () => vo
         required: true,
         hint: '100 keeps cards solid. Lower values let the background picture show through.',
       },
+      { name: 'cve_details', label: 'Show details on CVE ids in articles', type: 'checkbox', value: s.cve_details, hint: 'The server looks up the ids at GitHub (CVE and CISA lists) and FIRST (EPSS).' },
       { name: 'default_category', label: 'Landing view', type: 'select', value: s.default_category, options: [['all', 'All'], ...categoryOptions()] },
       { name: 'rss_refresh_minutes', label: 'RSS refresh (minutes)', type: 'number', value: s.rss_refresh_minutes, min: 1, max: 10080, required: true },
       { name: 'http_timeout_seconds', label: 'Feed timeout (seconds)', type: 'number', value: s.http_timeout_seconds, min: 1, max: 120, required: true },
@@ -389,6 +424,7 @@ export function settingsDialog(options: { onReload: () => void; onData: () => vo
         ...values,
         scanlines: v.scanlines === 'true',
         show_favicons: v.show_favicons === 'true',
+        cve_details: v.cve_details === 'true',
         background_dim: Number(v.background_dim),
         background_blur: Number(v.background_blur),
         card_opacity: Number(v.card_opacity),

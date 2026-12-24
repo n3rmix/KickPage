@@ -170,9 +170,9 @@
   .article:first-child { border-top: 0; }
   .article-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 0.5rem; }
   .article-title { font-size: 0.9rem; font-weight: 600; }
-  .read-toggle, .save-toggle { flex: none; border: 1px solid transparent; border-radius: calc(var(--radius) * 0.5); background: transparent; color: var(--muted); padding: 0 0.4rem; font-size: 0.8rem; cursor: pointer; opacity: 0; }
-  .article:hover .read-toggle, .article:hover .save-toggle, .read-toggle:focus-visible, .save-toggle:focus-visible { opacity: 1; border-color: var(--border); }
-  @media (hover: none) { .read-toggle, .save-toggle { opacity: 1; } }
+  .read-toggle, .save-toggle, .note-toggle { flex: none; border: 1px solid transparent; border-radius: calc(var(--radius) * 0.5); background: transparent; color: var(--muted); padding: 0 0.4rem; font-size: 0.8rem; cursor: pointer; opacity: 0; }
+  .article:hover .read-toggle, .article:hover .save-toggle, .article:hover .note-toggle, .read-toggle:focus-visible, .save-toggle:focus-visible, .note-toggle:focus-visible { opacity: 1; border-color: var(--border); }
+  @media (hover: none) { .read-toggle, .save-toggle, .note-toggle { opacity: 1; } }
   .article.saved .save-toggle { opacity: 1; color: var(--accent); }
   .article.read .article-title { font-weight: 400; color: var(--muted); }
   .article.read .snippet { opacity: 0.7; }
@@ -226,6 +226,8 @@
   .menu-item { display: flex; align-items: center; padding: 0.5rem 0.75rem; text-decoration: none; }
   .field { display: flex; flex-direction: column; gap: 0.2rem; font-size: 0.85rem; }
   .field-inline { flex-direction: row-reverse; justify-content: flex-end; align-items: center; gap: 0.5rem; }
+  .field-inline small { order: 1; flex-basis: 100%; }
+  .field-inline:has(small) { flex-wrap: wrap; }
   .field-inline .input { width: auto; }
   .field small { color: var(--muted); }
   .form-error { color: var(--danger); font-size: 0.8rem; white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -564,6 +566,25 @@ html.compact .credits-stat-label { font-size: 0.58rem; letter-spacing: 0.03em; w
 html.compact .credits-stat-value { font-size: 0.9rem; }
 html.compact .credits-stat-sub,
 html.compact .credits-footer { display: none; }
+
+/* ---- stories, CVE badges and the briefing ----------------------------------- */
+.sources-chip { margin-left: 0.4rem; background: transparent; color: var(--text); }
+.sources-chip:hover, .sources-chip[aria-expanded='true'] { border-color: var(--accent); }
+.related { display: flex; flex-direction: column; gap: 0.2rem; margin: 0.35rem 0 0; padding-left: 0.6rem; border-left: 2px solid var(--border); font-size: 0.78rem; list-style: none; }
+.related a:hover, .briefing-sources a:hover { color: var(--accent); text-decoration: underline; }
+.cves { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem; margin-top: 0.3rem; }
+.cve { --tone: var(--muted); display: inline-flex; flex-wrap: wrap; gap: 0 0.4rem; border: 1px solid color-mix(in srgb, var(--tone) 60%, var(--border)); border-left-width: 3px; border-radius: calc(var(--radius) * 0.5); padding: 0 0.4rem; font-size: 0.7rem; font-variant-numeric: tabular-nums; }
+.cve:hover { background: color-mix(in srgb, var(--tone) 14%, transparent); }
+.cve-critical { --tone: #ef4444; }
+.cve-high { --tone: #f97316; }
+.cve-medium { --tone: #eab308; }
+.cve-low { --tone: #22c55e; }
+.cve-exploited { color: var(--danger); font-weight: 700; }
+.briefing-overview { margin-bottom: 0.5rem; font-size: 0.9rem; }
+.briefing-items { display: flex; flex-direction: column; gap: 0.7rem; margin: 0; padding-left: 1.3rem; list-style: decimal; }
+.briefing-items li::marker { color: var(--accent); font-weight: 700; }
+.briefing-headline { font-size: 0.92rem; font-weight: 600; }
+.briefing-sources { display: flex; flex-wrap: wrap; gap: 0 0.7rem; margin-top: 0.15rem; }
 
 /* ---- news ticker ----------------------------------------------------------- */
 .news-ticker { display: flex; align-items: center; gap: 0.6rem; padding: 0.55rem 0 0.35rem; }

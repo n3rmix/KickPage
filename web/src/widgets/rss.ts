@@ -1,9 +1,11 @@
 import type { Feed, Rule, Widget } from '../../../server/schema.ts';
 import { api } from '../api.ts';
+import { addToNoteDialog } from '../article-note.ts';
 import { change, setState, ui, undoable } from '../context.ts';
 import { openForm } from '../dialogs.ts';
 import { openRuleForm, ruleText } from '../rule-form.ts';
 import { button, emptyState, h, relativeTime, toast } from '../dom.ts';
+import { cveBadges } from './cves.ts';
 import { loadCached } from './loader.ts';
 import type { Cached } from './loader.ts';
 
@@ -19,6 +21,9 @@ interface Item {
   read: boolean;
   saved: boolean;
   matches: string[];
+  cves: string[];
+  /** Reports of the same story by other feeds. */
+  related: { key: string; title: string; link: string; source: string; published: string | null }[];
 }
 interface SavedItem {
   key: string;
@@ -43,6 +48,10 @@ interface CachedFeed extends Cached<FeedData> {
 }
 
 const cache = new Map<string, CachedFeed>();
+/** Stories whose other sources are unfolded, by article key. */
+const unfolded = new Set<string>();
+/** Everything that is read or unread together. */
+const storyKeys = (item: Item) => [item.key, ...item.related.map((other) => other.key)];
 /** A little under the 60 second timer, or every second turn would find the answer still fresh and skip it. */
 const STALE_MS = 50_000;
 
@@ -98,7 +107,7 @@ function setRead(widgetId: string, keys: string[], read: boolean): void {
 
 /** Marks articles that were not in the previous load, so they slide in and pulse. */
 function trackNewItems(entry: CachedFeed, data: FeedData): void {
-  const keys = data.items.map((item) => item.key);
+  const keys = data.items.flatMap(storyKeys);
   const fresh = entry.fresh ?? new Set<string>();
   if (!entry.known) {
     // First load: everything is old news.
@@ -106,8 +115,9 @@ function trackNewItems(entry: CachedFeed, data: FeedData): void {
     entry.fresh = fresh;
     return;
   }
+  // A story that gets another source is not a new article.
+  for (const item of data.items) if (!storyKeys(item).some((key) => entry.known!.has(key))) fresh.add(item.key);
   for (const key of keys) {
-    if (!entry.known.has(key)) fresh.add(key);
     entry.known.add(key);
   }
   const current = new Set(keys);
@@ -133,8 +143,52 @@ export function showNewest(id: string): void {
   cache.get(id)?.fresh?.clear();
 }
 
+function relatedList(item: Item, onOpen?: () => void): HTMLElement {
+  return h(
+    'ul',
+    { class: 'related' },
+    ...item.related.map(({ title, link, source, published }) =>
+      h(
+        'li',
+        {},
+        h('span', { class: 'muted' }, `${source}: `),
+        link ? h('a', { href: link, target: '_blank', rel: 'noopener noreferrer', onclick: onOpen, onauxclick: onOpen }, title) : title,
+        published && h('span', { class: 'muted' }, ' · ', h('time', { datetime: published, 'data-time': published }, relativeTime(published))),
+      ),
+    ),
+  );
+}
+
+/** "3 sources" on a story, which unfolds the other reports in place. */
+function sourcesToggle(widgetId: string, item: Item): HTMLElement | false {
+  if (!item.related.length) return false;
+  const count = new Set([item.source, ...item.related.map((other) => other.source)]).size;
+  const open = unfolded.has(item.key);
+  return h(
+    'button',
+    {
+      type: 'button',
+      class: 'chip sources-chip',
+      'aria-expanded': String(open),
+      title: open ? 'Hide the other reports' : 'Show the other reports',
+      onclick: (event: MouseEvent) => {
+        const control = event.currentTarget as HTMLElement;
+        const row = control.closest('.article')!;
+        if (unfolded.delete(item.key)) row.querySelector('.related')?.remove();
+        else {
+          unfolded.add(item.key);
+          row.append(relatedList(item, () => setRead(widgetId, storyKeys(item), true)));
+        }
+        control.setAttribute('aria-expanded', String(unfolded.has(item.key)));
+        control.title = unfolded.has(item.key) ? 'Hide the other reports' : 'Show the other reports';
+      },
+    },
+    count > 1 ? `${count} sources` : `${item.related.length + 1} reports`,
+  );
+}
+
 /** Opens a small side panel with the article summary and a link to the original site. */
-function openPreview(item: Item): void {
+function openPreview(widget: RssWidget, item: Item): void {
   document.querySelector('.preview-panel')?.remove();
   const onKey = (event: KeyboardEvent) => {
     if (event.key === 'Escape') close();
@@ -161,12 +215,14 @@ function openPreview(item: Item): void {
     ),
     item.matches.length > 0 && h('div', {}, ...item.matches.map((label) => h('span', { class: 'match' }, label))),
     h('p', { class: 'preview-text text-sm' }, item.snippet || 'No summary for this article.'),
-    item.link &&
-      h(
-        'div',
-        { class: 'mt-auto' },
-        h('a', { class: 'btn btn-primary', href: item.link, target: '_blank', rel: 'noopener noreferrer' }, 'Open original ↗'),
-      ),
+    cveBadges(item.cves, 20),
+    item.related.length > 0 && h('div', {}, h('h3', { class: 'muted text-xs font-semibold uppercase' }, 'Also reported by'), relatedList(item)),
+    h(
+      'div',
+      { class: 'mt-auto flex flex-wrap gap-2' },
+      item.link && h('a', { class: 'btn btn-primary', href: item.link, target: '_blank', rel: 'noopener noreferrer' }, 'Open original ↗'),
+      button('Add to note', () => addToNoteDialog(item, widget.category_id)),
+    ),
   );
   document.addEventListener('keydown', onKey);
   document.body.append(panel);
@@ -240,12 +296,13 @@ function content(widget: RssWidget, entry: CachedFeed): HTMLElement[] {
               onclick: (event: MouseEvent) => {
                 if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return; // open in a new tab as usual
                 event.preventDefault();
-                setRead(widget.id, [item.key], true);
-                openPreview(item);
+                setRead(widget.id, storyKeys(item), true);
+                openPreview(widget, item);
               },
-              onauxclick: () => setRead(widget.id, [item.key], true), // middle click
+              onauxclick: () => setRead(widget.id, storyKeys(item), true), // middle click
             }, item.title)
           : h('span', { class: 'article-title' }, item.title),
+        button('✎', () => addToNoteDialog(item, widget.category_id), { class: 'note-toggle', 'aria-label': 'Add to note', title: 'Add to note' }),
         button(item.saved ? '★' : '☆', (event) => {
           const row = (event.currentTarget as HTMLElement).closest<HTMLElement>('[data-key]')!;
           void setSaved(widget.id, [item.key], !row.classList.contains('saved'));
@@ -256,7 +313,7 @@ function content(widget: RssWidget, entry: CachedFeed): HTMLElement[] {
         }),
         button(item.read ? '↺' : '✓', (event) => {
           const row = (event.currentTarget as HTMLElement).closest<HTMLElement>('[data-key]')!;
-          setRead(widget.id, [item.key], !row.classList.contains('read'));
+          setRead(widget.id, storyKeys(item), !row.classList.contains('read'));
         }, {
           class: 'read-toggle',
           'aria-label': item.read ? 'Mark as unread' : 'Mark as read',
@@ -269,9 +326,12 @@ function content(widget: RssWidget, entry: CachedFeed): HTMLElement[] {
         item.source,
         item.published && ' · ',
         item.published && h('time', { datetime: item.published, 'data-time': item.published }, relativeTime(item.published)),
+        sourcesToggle(widget.id, item),
         ...item.matches.map((label) => h('span', { class: 'match' }, label)),
       ),
       item.snippet && h('p', { class: 'snippet' }, item.snippet),
+      cveBadges(item.cves),
+      unfolded.has(item.key) && item.related.length > 0 && relatedList(item, () => setRead(widget.id, storyKeys(item), true)),
     ),
   );
   const output: HTMLElement[] = [
@@ -381,7 +441,7 @@ export function paintNewsTicker(): void {
 
 export function loadFeeds(widget: RssWidget, force = false): Promise<void> {
   return loadCached(cache, widget.id, {
-    key: JSON.stringify([widget.settings.feeds, widget.settings.rules, widget.settings.hide_read, ui.data.settings.watchlist_rules]),
+    key: JSON.stringify([widget.settings.feeds, widget.settings.rules, widget.settings.hide_read, widget.settings.group_stories, ui.data.settings.watchlist_rules]),
     maxAgeMs: STALE_MS,
     force,
     request: () => api<FeedData>(force ? 'POST' : 'GET', `/api/widgets/${widget.id}/${force ? 'refresh' : 'items'}`),

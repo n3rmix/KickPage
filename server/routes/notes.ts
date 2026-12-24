@@ -6,10 +6,20 @@ import { z } from 'zod';
 import { writeFileAtomic } from '../atomic.ts';
 import { HttpError } from '../errors.ts';
 import { findWidget, parseBody } from '../helpers.ts';
+import { appendArticle } from '../note-article.ts';
 import { findNotes } from '../note-search.ts';
 import type { RouteContext } from './context.ts';
 
-const noteBody = z.strictObject({ content: z.string().max(200_000), version: z.string().max(64).optional() });
+const MAX_NOTE_CHARS = 200_000;
+const noteBody = z.strictObject({ content: z.string().max(MAX_NOTE_CHARS), version: z.string().max(64).optional() });
+
+const articleBody = z.strictObject({
+  title: z.string().trim().min(1).max(2000),
+  link: z.union([z.literal(''), z.url({ protocol: /^https?$/ }).max(4096)]).transform((v) => v && new URL(v).href),
+  source: z.string().max(200).default(''),
+  published: z.iso.datetime().nullable().default(null),
+  snippet: z.string().max(1000).default(''),
+});
 
 export function registerNoteRoutes({ app, store }: RouteContext): void {
   const notePath = (id: string) => {
@@ -63,5 +73,21 @@ export function registerNoteRoutes({ app, store }: RouteContext): void {
     queue = save.catch(() => {});
     await save;
     return { ok: true, version: versionOf(content) };
+  });
+
+  /** Adds an article at the end of a note. */
+  app.post<{ Params: { id: string } }>('/api/notes/:id/articles', async (request) => {
+    const article = parseBody(articleBody, request.body);
+    const path = notePath(request.params.id);
+    const save = queue.then(async () => {
+      const current = await readNote(path);
+      const content = appendArticle(current, article);
+      if (content === null) return { added: false, content: current, version: versionOf(current) };
+      if (content.length > MAX_NOTE_CHARS) throw new HttpError(422, 'This note is full. Choose another one.');
+      await writeFileAtomic(path, content);
+      return { added: true, content, version: versionOf(content) };
+    });
+    queue = save.catch(() => {});
+    return save;
   });
 }

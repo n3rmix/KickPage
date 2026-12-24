@@ -48,7 +48,7 @@ async function buildBackup(store: ConfigStore): Promise<Buffer> {
   };
   for (const file of ['config.yaml', 'categories.yaml', 'widgets.yaml']) await add(file, join(store.dir, file));
   for (const file of await filesIn(store.notesDir, '.md')) await add(`notes/${file}`, join(store.notesDir, file));
-  for (const file of await filesIn(store.stateDir, '.json')) await add(`state/${file}`, join(store.stateDir, file));
+  for (const file of ['read.json', 'saved.json']) await add(`state/${file}`, join(store.stateDir, file));
   for (const file of await filesIn(store.backgroundDir, '')) await add(`background/${file}`, join(store.backgroundDir, file));
   return createZip(entries);
 }

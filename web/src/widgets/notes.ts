@@ -1,5 +1,6 @@
 import DOMPurify from 'dompurify';
 import { marked } from 'marked';
+import type { NoteArticle } from '../../../server/note-article.ts';
 import type { Widget } from '../../../server/schema.ts';
 import { ApiError, api } from '../api.ts';
 import { rerenderWidget } from '../context.ts';
@@ -219,6 +220,23 @@ async function save(id: string, note: Note, leaving = false): Promise<void> {
 }
 
 export const flushNotes = (leaving = false) => Promise.all([...notes].map(([id, note]) => save(id, note, leaving)));
+
+/** Adds an article at the end of a note, after saving what you typed there. False when the note has it already. */
+export async function addArticle(id: string, article: NoteArticle): Promise<boolean> {
+  const note = notes.get(id);
+  if (note) {
+    await save(id, note);
+    await note.saving;
+    if (note.dirty) throw new Error(note.conflict ? 'First choose which text of this note to keep.' : 'This note has changes that could not be saved.');
+  }
+  const { added, content, version } = await api<{ added: boolean; content: string; version: string }>('POST', `/api/notes/${id}/articles`, article);
+  // Something typed in the meantime is kept: its next save finds the newer version and asks.
+  if (note && !note.dirty && !note.saving) {
+    Object.assign(note, { content, version, loaded: true, at: Date.now() });
+    rerenderWidget(id);
+  }
+  return added;
+}
 
 /** Asks which text to keep. Updated in place, so it never interrupts typing. */
 function conflictSlot(id: string, note: Note): HTMLElement {

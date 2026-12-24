@@ -12,6 +12,7 @@ import { THEME_NAMES } from './labels.ts';
 import * as manage from './manage.ts';
 import './styles.css';
 import { bookmarksBody, checkBookmarks } from './widgets/bookmarks.ts';
+import { briefingBody, clearBriefings, loadBriefing } from './widgets/briefing.ts';
 import { clearNotes, flushNotes, noteColorClass, notesBody, refreshNotes } from './widgets/notes.ts';
 import { clearCredits, loadCredits, openrouterBody } from './widgets/openrouter.ts';
 import { clearFeedCache, loadFeeds, markAllRead, paintNewsTicker, rssBody, showNewest } from './widgets/rss.ts';
@@ -349,6 +350,8 @@ function body(widget: Widget): HTMLElement {
       return statusBody(widget);
     case 'openrouter':
       return openrouterBody(widget);
+    case 'briefing':
+      return briefingBody(widget);
   }
 }
 
@@ -408,6 +411,7 @@ function card(widget: Widget): HTMLElement {
   if (widget.type === 'bookmarks') tools.push(button('Check links', () => void checkBookmarks(widget)));
   if (widget.type === 'status') tools.push(button('Check now', () => void loadStatus(widget, true)));
   if (widget.type === 'openrouter') tools.push(button('Refresh', () => void loadCredits(widget, true)));
+  if (widget.type === 'briefing') tools.push(button('Create now', () => void loadBriefing(widget, true), { class: 'briefing-create' }));
   if (ui.editing) {
     tools.push(
       button('↑', () => moveWidget(widget.id, -1), { 'aria-label': 'Move earlier', 'data-move': '-1' }),
@@ -474,7 +478,7 @@ function signatureOf(widget: Widget): string {
     categories.find((c) => c.id === widget.category_id)?.name,
     ui.category === 'all',
     ui.editing,
-    widget.type === 'rss' && settings.watchlist_rules,
+    widget.type === 'rss' && [settings.watchlist_rules, settings.cve_details],
     widget.type === 'bookmarks' && settings.show_favicons,
   ]);
 }
@@ -630,7 +634,10 @@ setInterval(() => void checkForChanges(), 10_000);
 function refreshFeeds(): void {
   if (!ui.data || document.hidden) return;
   document.querySelectorAll<HTMLElement>('time[data-time]').forEach((n) => (n.textContent = relativeTime(n.dataset.time!)));
-  for (const widget of visibleWidgets()) if (widget.type === 'rss') void loadFeeds(widget);
+  for (const widget of visibleWidgets()) {
+    if (widget.type === 'rss') void loadFeeds(widget);
+    else if (widget.type === 'briefing') void loadBriefing(widget);
+  }
 }
 setInterval(refreshFeeds, 60_000);
 
@@ -645,6 +652,7 @@ onReset(() => {
   clearFeedCache();
   clearNotes();
   clearCredits();
+  clearBriefings();
   cards.clear();
 });
 setUnauthorizedHandler(showLogin);

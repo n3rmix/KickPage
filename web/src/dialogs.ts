@@ -3,7 +3,7 @@ import { button, h } from './dom.ts';
 export interface Field {
   name: string;
   label: string;
-  type?: 'text' | 'url' | 'number' | 'textarea' | 'select' | 'checkbox' | 'file';
+  type?: 'text' | 'url' | 'number' | 'textarea' | 'select' | 'checkbox' | 'file' | 'time';
   value?: string | number | boolean;
   options?: [value: string, label: string][];
   required?: boolean;
@@ -11,6 +11,7 @@ export interface Field {
   hint?: string;
   min?: number;
   max?: number;
+  step?: number;
   accept?: string;
   /** File fields: hand over the file itself (see onSubmit) instead of reading it as text. */
   binary?: boolean;
@@ -45,7 +46,7 @@ export function openForm({ title, fields = [], message, actions = [], submitLabe
     else if (field.type === 'select') {
       control = h('select', common, ...(field.options ?? []).map(([value, label]) => h('option', { value }, label)));
     } else {
-      control = h('input', { ...common, type: field.type ?? 'text', min: field.min, max: field.max, accept: field.accept });
+      control = h('input', { ...common, type: field.type ?? 'text', min: field.min, max: field.max, step: field.step, accept: field.accept });
     }
     if (field.type === 'checkbox') (control as HTMLInputElement).checked = Boolean(field.value);
     else if (field.type !== 'file' && field.value !== undefined) control.value = String(field.value);

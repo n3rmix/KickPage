@@ -8,6 +8,10 @@ import { join } from 'node:path';
 import { z } from 'zod';
 import { SESSION_COOKIE, createAuth, readCookie } from './auth.ts';
 import type { AuthOptions } from './auth.ts';
+import { ArticleService } from './articles.ts';
+import { BriefingService } from './briefing.ts';
+import { CveService } from './cve.ts';
+import type { CveOptions } from './cve.ts';
 import { HttpError } from './errors.ts';
 import { registerDataRoutes } from './data-routes.ts';
 import { FeedService } from './feeds.ts';
@@ -22,6 +26,7 @@ import { registerCategoryRoutes } from './routes/categories.ts';
 import { registerCheckRoutes } from './routes/checks.ts';
 import type { RouteContext } from './routes/context.ts';
 import { registerFeedRoutes } from './routes/feeds.ts';
+import { registerInsightRoutes } from './routes/insights.ts';
 import { registerNoteRoutes } from './routes/notes.ts';
 import { registerWidgetRoutes } from './routes/widgets.ts';
 
@@ -44,6 +49,8 @@ export interface AppOptions {
   openrouterBase?: string;
   /** Overrides the 60 second OpenRouter credits refresh. Tests use a short delay. */
   openrouterRefreshMs?: number;
+  /** Overrides where CVE details come from. Tests point this at a local server. */
+  cveSources?: CveOptions;
 }
 
 const PUBLIC_API = new Set(['/api/health', '/api/auth/status', '/api/login', '/api/logout']);
@@ -76,6 +83,9 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     ...(options.openrouterBase ? { baseUrl: options.openrouterBase, isAllowed: () => true } : {}),
     ...(options.openrouterRefreshMs === undefined ? {} : { refreshMs: options.openrouterRefreshMs }),
   });
+  const cves = new CveService(store.cacheDir, () => store.data.settings.http_timeout_seconds * 1000, options.cveSources);
+  const articles = new ArticleService(store, feeds, readState, savedState);
+  const briefings = new BriefingService(store, articles, cves, openRouter);
   const app = Fastify({ bodyLimit: 6 * 1024 * 1024, trustProxy: options.trustProxy ?? false });
   const authed = (request: FastifyRequest) => !auth || auth.valid(readCookie(request.headers.cookie, SESSION_COOKIE));
 
@@ -177,6 +187,9 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     store,
     state,
     feeds,
+    articles,
+    cves,
+    briefings,
     readState,
     savedState,
     statusService,
@@ -189,6 +202,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   registerFeedRoutes(context);
   registerCheckRoutes(context);
   registerNoteRoutes(context);
+  registerInsightRoutes(context);
   registerDataRoutes(app, store, state, readState, savedState);
 
   // ---- frontend -----------------------------------------------------------
@@ -221,6 +235,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   }
 
   let creditsTimer: NodeJS.Timeout | undefined;
+  let briefingTimer: NodeJS.Timeout | undefined;
   if (options.scheduler ?? true) {
     feeds.startScheduler(async () => {
       await store.refresh();
@@ -241,10 +256,13 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       void openRouter.refresh().catch(() => {});
     }, options.openrouterRefreshMs ?? OPENROUTER_REFRESH_MS);
     creditsTimer.unref();
+    briefingTimer = setInterval(() => void briefings.tick().catch((error: Error) => console.error('Briefing failed:', error.message)), 60_000);
+    briefingTimer.unref();
   }
   app.addHook('onClose', async () => {
     feeds.stop();
-    if (creditsTimer) clearInterval(creditsTimer);
+    clearInterval(creditsTimer);
+    clearInterval(briefingTimer);
   });
 
   return app;
