@@ -352,6 +352,18 @@ describe('AI briefing', () => {
     assert.match((await kit.call('GET', `/api/widgets/${id}/briefing`)).body.error, /No unread articles/);
   });
 
+  it('counts with higher prices for long prompts', async () => {
+    const base = await serve((_req, res) => res.end(JSON.stringify({ data: [
+      { id: 'a/tiered', pricing: { prompt: '0.000001', completion: '0', overrides: [{ min_prompt_tokens: 5000, prompt: '0.00001' }] } },
+      { id: 'a/free', pricing: { prompt: '0', completion: '0' } },
+    ] })));
+    const service = new OpenRouterService({ apiKey: 'k', baseUrl: base, isAllowed: () => true });
+    const cost = async (model: string, size: number) => (await service.prepareChat(model, [{ role: 'user', content: 'x'.repeat(size - 50) }], 10)).maxCost;
+    assert.ok(Math.abs((await cost('a/tiered', 4000)) - 0.005) < 1e-9);
+    assert.ok(Math.abs((await cost('a/tiered', 8000)) - 0.1) < 1e-9);
+    assert.equal(await cost('a/free', 8000), 0);
+  });
+
   it('writes one per day at the chosen time, and tries again after a failure', async () => {
     let fail = true;
     const { base, sent } = await openRouterStub((_sent, res) => (fail ? res.writeHead(500).end() : say(res, { items: [{ id: 0, headline: 'x' }] })));

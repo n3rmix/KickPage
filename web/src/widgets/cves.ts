@@ -40,7 +40,7 @@ function want(ids: string[]): void {
   if (waiting.size) timer ??= setTimeout(() => void ask(), 50); // one request for all widgets
 }
 
-const percent = (value: number) => (value < 0.01 ? '<1%' : `${Math.round(value * 100)}%`);
+const percent = (value: number) => (value < 0.01 ? '<1%' : value > 0.99 ? '>99%' : `${Math.round(value * 100)}%`);
 
 function badge(id: string): HTMLElement {
   const cve = known.get(id);

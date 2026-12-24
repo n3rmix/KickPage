@@ -197,7 +197,7 @@ const briefingSettings = z.strictObject({
   time_zone: z.string().max(60).refine((v) => !v || isTimeZone(v), 'must be a time zone like Europe/Berlin').default(''),
   /** Only RSS widgets of this category. Empty uses all of them. */
   from_category: z.union([z.literal(''), id]).default(''),
-  model: z.string().trim().regex(/^[a-z0-9][\w.-]*\/[\w.:-]{1,100}$/i, 'must be an OpenRouter model id like vendor/model').default('anthropic/claude-haiku-4.5'),
+  model: z.string().trim().regex(/^~?[a-z0-9][\w.-]*\/[\w.:-]{1,100}$/i, 'must be an OpenRouter model id like vendor/model').default('anthropic/claude-haiku-5.5'),
   stories: z.number().int().min(1).max(10).default(5),
   language: z.string().trim().min(1).max(40).default('English'),
   daily_budget_usd: z.number().min(0.01).max(20).default(0.1),

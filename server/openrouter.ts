@@ -84,6 +84,8 @@ export interface ChatRequest {
   send: (onRefused: () => Promise<void>) => Promise<{ text: string; cost: number | null }>;
 }
 
+type Json = Record<string, unknown>;
+
 /** US dollars per token, and per request. */
 interface Price {
   prompt: number;
@@ -107,7 +109,7 @@ export class OpenRouterService {
   /** One key serves every widget, so there is one answer for all of them. */
   #cached: { report: CreditsReport; at: number } | undefined;
   #running: Promise<CreditsReport> | undefined;
-  #models: { prices: Map<string, Price>; at: number } | undefined;
+  #models: { prices: Map<string, Json>; at: number } | undefined;
 
   constructor(options: OpenRouterOptions = {}) {
     this.#apiKey = options.apiKey?.trim() ?? '';
@@ -145,24 +147,29 @@ export class OpenRouterService {
     }
   }
 
-  async #price(model: string): Promise<Price> {
+  /** The price of a prompt of at most this many tokens. */
+  async #price(model: string, promptTokens: number): Promise<Price> {
     if (!this.#models || Date.now() - this.#models.at > MODELS_FRESH_MS) {
       const { status, body } = await this.#request('/models', this.#apiKey, { maxBytes: 20_000_000 }).catch((error: Error) => {
         throw new HttpError(422, `Could not reach OpenRouter: ${error.message}`);
       });
       const rows = (body as { data?: unknown } | null)?.data;
       if (status !== 200 || !Array.isArray(rows)) throw new HttpError(422, `OpenRouter did not give its list of models (HTTP ${status}).`);
-      const prices = new Map<string, Price>();
-      for (const row of rows as { id?: unknown; pricing?: Record<string, unknown> }[]) {
-        const price = (name: string) => Number(row.pricing?.[name] ?? (name === 'request' ? 0 : NaN));
-        prices.set(String(row.id), { prompt: price('prompt'), completion: price('completion'), request: price('request') });
-      }
+      const prices = new Map((rows as { id?: unknown; pricing?: Json }[]).map((row) => [String(row.id), row.pricing ?? {}]));
       this.#models = { prices, at: Date.now() };
     }
-    const price = this.#models.prices.get(model);
-    if (!price) throw new HttpError(422, `OpenRouter has no model "${model}". Look up the id on openrouter.ai/models.`);
+    const pricing = this.#models.prices.get(model);
+    if (!pricing) throw new HttpError(422, `OpenRouter has no model "${model}". Look up the id on openrouter.ai/models.`);
+    // Some models cost more from a certain prompt size, or at certain times. Count with the dearest that can apply.
+    const overrides = (Array.isArray(pricing.overrides) ? (pricing.overrides as Json[]) : []).filter((o) => !(Number(o.min_prompt_tokens) > promptTokens));
+    const highest = (name: string, missing: number) => Math.max(...[pricing, ...overrides].map((p, i) => Number(p[name] ?? (i ? 0 : missing))));
+    const price: Price = {
+      prompt: highest('prompt', NaN),
+      completion: Math.max(highest('completion', NaN), highest('internal_reasoning', 0)),
+      request: highest('request', 0),
+    };
     // Routers such as openrouter/auto list -1: without a price there is no limit to rely on.
-    if (!Object.values(price).every((value) => value >= 0)) {
+    if (!Object.values(price).every((value) => value >= 0) || Number(pricing.prompt) < 0 || Number(pricing.completion) < 0) {
       throw new HttpError(422, `The model "${model}" has no fixed price, so its cost cannot be limited. Choose another one.`);
     }
     return price;
@@ -171,9 +178,9 @@ export class OpenRouterService {
   /** Works out the highest possible cost before anything is sent. */
   async prepareChat(model: string, messages: ChatMessage[], maxTokens: number): Promise<ChatRequest> {
     this.#requireKey();
-    const price = await this.#price(model);
     // A token is at least one byte of text, so this cannot be too low.
     const promptTokens = messages.reduce((sum, { content }) => sum + Buffer.byteLength(content) + MESSAGE_OVERHEAD, 0);
+    const price = await this.#price(model, promptTokens);
     const maxCost = (promptTokens * price.prompt + maxTokens * price.completion + price.request) * PRICE_MARGIN;
     const limit = (value: number) => Number((value * PRICE_MARGIN * 1e6).toFixed(6)); // dollars per million tokens
 

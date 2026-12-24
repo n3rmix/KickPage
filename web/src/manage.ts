@@ -181,7 +181,7 @@ function briefingFields(current: BriefingWidget['settings'] | null, showIf?: Fie
     { name: 'b_from_category', label: 'Articles from', type: 'select', value: current?.from_category ?? '', options: [['', 'All RSS widgets'], ...categoryOptions()] },
     { name: 'b_stories', label: 'Stories', type: 'number', value: current?.stories ?? 5, min: 1, max: 10, required: true },
     { name: 'b_language', label: 'Language', value: current?.language ?? 'English', required: true },
-    { name: 'b_model', label: 'OpenRouter model', value: current?.model ?? 'anthropic/claude-haiku-4.5', required: true },
+    { name: 'b_model', label: 'OpenRouter model', value: current?.model ?? 'anthropic/claude-haiku-5.5', required: true },
     { name: 'b_budget', label: 'Most to spend per day (US dollars)', type: 'number', value: current?.daily_budget_usd ?? 0.1, min: 0.01, max: 20, step: 0.01, required: true, hint: 'A briefing that could cost more than what is left is not started.' },
   ];
   return showIf ? fields.map((field) => ({ showIf, ...field })) : fields;
