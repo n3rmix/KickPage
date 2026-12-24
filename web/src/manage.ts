@@ -208,7 +208,7 @@ export function addWidgetDialog(): void {
       { name: 'type', label: 'Type', type: 'select', options: Object.entries(TYPE_NAMES) },
       { name: 'title', label: 'Title', required: true },
       { name: 'category_id', label: 'Category', type: 'select', value: currentCategory(), options: categoryOptions() },
-      { name: 'span', label: 'Width', type: 'select', value: '1', options: widthOptions },
+      { name: 'span', label: 'Width', type: 'select', value: '1', options: widthOptions, showIf: (v) => v.type !== 'status' },
       {
         name: 'url_template',
         label: 'Search URL (%s is the query)',
@@ -225,7 +225,7 @@ export function addWidgetDialog(): void {
           type: v.type,
           title: v.title,
           category_id: v.category_id,
-          span: Number(v.span),
+          span: Number(v.span || 1),
           settings: v.type === 'search' ? { url_template: v.url_template } : v.type === 'briefing' ? briefingSettings(v) : v.type === 'bookmarks' ? { layout: v.layout } : {},
         }),
       );
@@ -244,7 +244,7 @@ export function editWidgetDialog(widget: Widget): void {
     fields: [
       { name: 'title', label: 'Title', value: widget.title, required: true },
       { name: 'category_id', label: 'Category', type: 'select', value: widget.category_id, options: categoryOptions() },
-      { name: 'span', label: 'Width', type: 'select', value: widget.span, options: widthOptions },
+      ...(status ? [] : [{ name: 'span', label: 'Width', type: 'select' as const, value: widget.span, options: widthOptions }]), // the sidebar has one width
       ...(search
         ? [
             { name: 'url_template', label: 'Search URL (%s is the query)', value: search.url_template, required: true },
@@ -264,7 +264,7 @@ export function editWidgetDialog(widget: Widget): void {
         {
           title: v.title,
           category_id: v.category_id,
-          span: Number(v.span),
+          ...(status ? {} : { span: Number(v.span) }),
           ...(bookmarks ? { settings: { layout: v.layout } } : {}),
           ...(search ? { settings: { url_template: v.url_template, placeholder: v.placeholder } } : {}),
           ...(rss ? { settings: { hide_read: v.hide_read === 'true', group_stories: v.group_stories === 'true' } } : {}),

@@ -335,6 +335,11 @@ cached for `interval_seconds` and shared by everyone viewing; **Check now** forc
 is kept in memory only, so it starts empty when the server starts. One light in the header is green when
 all checks are up and red when any check is down; click it to jump to the status widget.
 
+Status widgets are not in the grid: they have their own sidebar on the left and stay on screen on every category
+tab. The button at its top (or `s`) minimizes it to one small ring per check, and brings it back; this is
+saved in this browser. A filled ring is down; point at a ring for its name and details. On narrow screens the
+sidebar is above the widgets and starts minimized. In edit mode it is always open.
+
 By default only public addresses can be checked. To watch machines on your LAN, list their networks on the
 server: `STATUS_ALLOW_CIDRS=192.168.1.0/24,10.0.0.5`.
 
@@ -395,7 +400,7 @@ every 5 seconds). Old `interval_minutes` values in `widgets.yaml` are ignored.
   anywhere) or your feeds (OPML), export or import everything (see
   [Backup and restore](#backup-and-restore)), and log out. Links with unsafe schemes such as
   `javascript:` are skipped and counted, duplicates are dropped.
-- **Shortcuts**: `/` search, `e` edit mode, `t` terminal theme, `0`–`9` categories.
+- **Shortcuts**: `/` search, `e` edit mode, `s` status sidebar, `t` terminal theme, `0`–`9` categories.
 - **Notes** are Markdown files. **Write** opens an editor with a toolbar for bold, italic, strikethrough,
   headings, bulleted, numbered and check lists, quotes, code and links. Select text first, or click with
   nothing selected to insert a placeholder; click a button again to undo its formatting. `Ctrl`/`Cmd`+`B`,

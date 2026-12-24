@@ -1,8 +1,9 @@
 import type { Check, Widget } from '../../../server/schema.ts';
 import { api } from '../api.ts';
-import { rerender, setState, ui, undoable } from '../context.ts';
+import { setState, ui, undoable } from '../context.ts';
 import { openForm } from '../dialogs.ts';
 import { button, emptyState, h, relativeTime, toast } from '../dom.ts';
+import { toggleSidebar } from '../sidebar.ts';
 import { loadCached } from './loader.ts';
 import type { Cached } from './loader.ts';
 
@@ -41,7 +42,8 @@ function tipElement(): HTMLElement {
 function showTip(tile: HTMLElement): void {
   const element = tipElement();
   element.replaceChildren(
-    h('strong', {}, tile.dataset.target ?? ''),
+    h('strong', {}, tile.dataset.name ?? ''),
+    h('span', { class: 'status-tip-line' }, tile.dataset.target ?? ''),
     h('span', { class: 'status-tip-line' }, tile.dataset.detail ?? ''),
     h('span', { class: 'status-tip-line' }, `Since ${tile.dataset.since ?? ''}`),
   );
@@ -52,7 +54,10 @@ function showTip(tile: HTMLElement): void {
   const left = Math.max(margin, Math.min(rect.left, window.innerWidth - box.width - margin));
   let top = rect.bottom + 6;
   if (top + box.height > window.innerHeight - margin) top = Math.max(margin, rect.top - 6 - box.height);
-  element.style.left = `${left}px`;
+  // Beside the narrow column of rings, so it does not cover the next one.
+  const beside = tile.closest('.sidebar.minimized') && matchMedia('(min-width: 900px)').matches;
+  if (beside) top = Math.max(margin, Math.min(rect.top, window.innerHeight - box.height - margin));
+  element.style.left = `${beside ? rect.right + 14 : left}px`;
   element.style.top = `${top}px`;
 }
 
@@ -97,6 +102,12 @@ function activateCheck(check: Row): void {
     .catch(() => toast(`Could not copy ${check.target}`));
 }
 
+/** Two letters that stand for a check in the minimized sidebar: “Cloudflare DNS” is CD, “GitHub” is Gi. */
+function initials(name: string): string {
+  const [first = '', second] = name.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  return second ? [...first][0] + [...second][0] : [...(first || name)].slice(0, 2).join('');
+}
+
 function rows(entry: Cached<Report> | undefined, widget?: StatusWidget): HTMLElement[] {
   if (!entry?.data) return [h('p', { class: 'muted text-sm' }, entry?.failure ?? 'Checking…')];
   if (!entry.data.checks.length) {
@@ -125,6 +136,7 @@ function rows(entry: Cached<Report> | undefined, widget?: StatusWidget): HTMLEle
         role: 'button',
         tabindex: '0',
         'aria-label': `${check.name}: ${check.ok ? 'up' : 'down'}. ${check.detail}. ${action}`,
+        'data-name': check.name,
         'data-target': check.target,
         'data-detail': check.detail,
         'data-since': relativeTime(check.since),
@@ -138,7 +150,7 @@ function rows(entry: Cached<Report> | undefined, widget?: StatusWidget): HTMLEle
       h(
         'span',
         { class: 'status-tile-head' },
-        h('span', { class: 'status-ring', 'aria-hidden': 'true' }, check.ok ? 'UP' : 'DOWN'),
+        h('span', { class: 'status-ring', 'aria-hidden': 'true', 'data-initials': initials(check.name) }, check.ok ? 'UP' : 'DOWN'),
         h(
           'span',
           { class: 'status-tile-names' },
@@ -230,11 +242,7 @@ export function paintStatusStrip(): void {
       onclick: () => {
         if (!target) return;
         const widget = target;
-        if (ui.category !== 'all' && ui.category !== widget.category_id) {
-          ui.category = widget.category_id;
-          history.replaceState(null, '', `#${widget.category_id}`);
-        }
-        rerender();
+        toggleSidebar(false);
         requestAnimationFrame(() =>
           document.querySelector<HTMLElement>(`[data-id="${widget.id}"]`)?.scrollIntoView({
             block: 'center',

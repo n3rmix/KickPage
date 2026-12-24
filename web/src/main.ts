@@ -12,6 +12,7 @@ import { iconButton } from './icons.ts';
 import { THEME_NAMES } from './labels.ts';
 import * as manage from './manage.ts';
 import { packCards } from './packing.ts';
+import { inSidebar, renderSidebar, toggleSidebar } from './sidebar.ts';
 import './styles.css';
 import { bookmarksBody, checkBookmarks } from './widgets/bookmarks.ts';
 import { briefingBody, clearBriefings, loadBriefing } from './widgets/briefing.ts';
@@ -98,7 +99,7 @@ function toggleCompact(): void {
   }
   applyCompact();
   document.getElementById('compact-toggle')?.setAttribute('aria-pressed', String(compact));
-  packCards([...cards.values()].map((drawn) => drawn.element)); // the gaps are smaller
+  packCards(gridCards()); // the gaps are smaller
 }
 
 // ---- collapsed widgets --------------------------------------------------------
@@ -147,8 +148,8 @@ function toggleCollapsed(id: string): void {
   updateCollapseAll();
 }
 
-/** Search fields have no title bar, so there is nothing to fold them into. */
-const foldable = (widget: Widget) => widget.type !== 'search';
+/** Search fields have no title bar to fold into, and the sidebar is minimized as a whole. */
+const foldable = (widget: Widget) => widget.type !== 'search' && !inSidebar(widget);
 
 const allCollapsed = () => {
   const widgets = visibleWidgets().filter(foldable);
@@ -374,15 +375,17 @@ function toolbar(): void {
 }
 
 // ---- grid -------------------------------------------------------------------
-const gridIds = () => [...$('grid').querySelectorAll<HTMLElement>(':scope > .widget')].map((n) => n.dataset.id!);
+const gridCards = () => [...$('grid').querySelectorAll<HTMLElement>(':scope > .widget')];
+const gridIds = () => gridCards().map((n) => n.dataset.id!);
 
+/** The widgets in the grid. The sidebar shows its own on every tab. */
 function visibleWidgets(): Widget[] {
   const { widgets, categories } = ui.data;
-  return widgets.filter((w) => categories.some((c) => c.id === w.category_id) && (ui.category === 'all' || w.category_id === ui.category));
+  return widgets.filter((w) => !inSidebar(w) && categories.some((c) => c.id === w.category_id) && (ui.category === 'all' || w.category_id === ui.category));
 }
 
 function moveWidget(id: string, by: number): void {
-  const ids = gridIds();
+  const ids = ui.data.widgets.some((w) => w.id === id && inSidebar(w)) ? ui.data.widgets.filter(inSidebar).map((w) => w.id) : gridIds();
   const from = ids.indexOf(id);
   const to = from + by;
   if (to < 0 || to >= ids.length) return;
@@ -439,7 +442,8 @@ function applyFilter(): void {
     if (hit) shown++;
   }
   let notice = board.querySelector<HTMLElement>('.filter-empty');
-  if (query && cards > 0 && shown === 0) {
+  const inSide = ui.data.widgets.some((w) => inSidebar(w) && w.title.toLowerCase().includes(query)); // always on screen
+  if (query && cards > 0 && shown === 0 && !inSide) {
     if (!notice) {
       notice = h('p', { class: 'muted empty filter-empty' });
       board.append(notice);
@@ -472,7 +476,7 @@ function card(widget: Widget): HTMLElement {
     tools.push(
       iconButton('up', 'Move earlier', () => moveWidget(widget.id, -1), { 'data-move': '-1' }),
       iconButton('down', 'Move later', () => moveWidget(widget.id, 1), { 'data-move': '1' }),
-      iconButton('width', `Width ${widget.span} of 3, change`, () => void change('PATCH', `/api/widgets/${widget.id}`, { span: (widget.span % 3) + 1 })),
+      ...(inSidebar(widget) ? [] : [iconButton('width', `Width ${widget.span} of 3, change`, () => void change('PATCH', `/api/widgets/${widget.id}`, { span: (widget.span % 3) + 1 }))]),
       iconButton('edit', 'Edit', () => manage.editWidgetDialog(widget)),
       iconButton('trash', 'Delete', () => manage.deleteWidgetDialog(widget)),
     );
@@ -487,12 +491,12 @@ function card(widget: Widget): HTMLElement {
   const bare = widget.type === 'search' && !ui.editing; // only the field; edit mode shows the card around it
   return h(
     'section',
-    { class: `widget span-${widget.span}${folded ? ' collapsed' : ''}${bare ? ' widget-bare' : noteColor || ` category-line color-${category.color}`}`, 'data-id': widget.id, 'aria-label': widget.title },
+    { class: `widget${inSidebar(widget) ? '' : ` span-${widget.span}`}${folded ? ' collapsed' : ''}${bare ? ' widget-bare' : noteColor || ` category-line color-${category.color}`}`, 'data-id': widget.id, 'aria-label': widget.title },
     !bare && h(
       'header',
       { class: 'widget-header' },
       h('h2', { class: 'widget-title' }, widget.title),
-      ui.category === 'all' && h('span', { class: 'chip' }, category.name),
+      ui.category === 'all' && !inSidebar(widget) && h('span', { class: 'chip' }, category.name),
       widget.type === 'rss' &&
         h('button', {
           type: 'button',
@@ -529,7 +533,7 @@ function signatureOf(widget: Widget): string {
   return JSON.stringify([
     { ...widget, order: 0 },
     categories.filter((c) => c.id === widget.category_id).map((c) => [c.name, c.color]),
-    ui.category === 'all',
+    ui.category === 'all' && !inSidebar(widget),
     ui.editing,
     widget.type === 'rss' && [settings.watchlist_rules, settings.cve_details],
     widget.type === 'bookmarks' && settings.show_favicons,
@@ -555,7 +559,7 @@ function renderWidget(id: string): void {
   const next = cardFor(widget);
   drawn.element.replaceWith(next.element);
   cards.set(id, next);
-  packCards([...cards.values()].map((entry) => entry.element));
+  packCards(gridCards());
   applyFilter();
 }
 
@@ -567,12 +571,13 @@ function grid(): void {
   board.classList.toggle('editing', ui.editing);
   board.classList.toggle('packed', widgets.length > 0);
   const next = widgets.map(cardFor);
-  cards = new Map(next.map((entry) => [entry.element.dataset.id!, entry]));
+  const side = ui.data.widgets.filter(inSidebar).map(cardFor);
+  cards = new Map([...next, ...side].map((entry) => [entry.element.dataset.id!, entry]));
+  renderSidebar(side.map((entry) => entry.element));
   // Leave cards that stay in place alone: moving them would reset their scroll position.
   const elements = next.map((entry) => entry.element);
   if (board.childElementCount !== elements.length || elements.some((element, i) => board.children[i] !== element)) board.replaceChildren(...elements);
   if (!widgets.length) {
-    cards.clear();
     packCards([]);
     board.replaceChildren(h('div', { class: 'empty' }, emptyState('Nothing here yet.', 'Add widget', manage.addWidgetDialog)));
     return;
@@ -668,6 +673,7 @@ document.addEventListener('keydown', (event) => {
     event.preventDefault();
     openShortcutsHelp();
   } else if (event.key === 'e') toggleEdit();
+  else if (event.key === 's') toggleSidebar();
   else if (event.key === 't') toggleRetro();
   else if (/^[0-9]$/.test(event.key) && ids[Number(event.key)]) selectCategory(ids[Number(event.key)]);
 });
@@ -702,6 +708,13 @@ function refreshFeeds(): void {
   }
 }
 setInterval(refreshFeeds, 60_000);
+
+// The sidebar stays below the header, whose height depends on the tabs and the theme.
+new ResizeObserver(() => {
+  const bar = $('header');
+  const end = bar.offsetHeight + (parseFloat(getComputedStyle(bar).top) || 0);
+  document.documentElement.style.setProperty('--header-end', `${end}px`);
+}).observe($('header'));
 
 applyCompact();
 // System theme can switch between light and dark while the page is open.

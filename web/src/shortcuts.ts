@@ -4,6 +4,7 @@ const SHORTCUTS: [keys: string, what: string][] = [
   ['/', 'Focus the first search box'],
   ['f', 'Focus the filter for widgets and bookmarks'],
   ['e', 'Turn edit mode on or off'],
+  ['s', 'Minimize or show the status sidebar'],
   ['t', 'Switch to the retro terminal theme and back'],
   ['0 – 9', 'Open a category tab (0 is All)'],
   ['?', 'Show this list'],
