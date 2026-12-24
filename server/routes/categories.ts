@@ -2,18 +2,18 @@
 import { z } from 'zod';
 import { HttpError } from '../errors.ts';
 import { byOrder, idList, nextOrder, parseBody, revisionOf, slugId } from '../helpers.ts';
-import { ALL_CATEGORY, CATEGORY_COLORS } from '../schema.ts';
+import { ALL_CATEGORY, CATEGORY_COLORS, freeColor } from '../schema.ts';
 import type { RouteContext } from './context.ts';
 
 const patchCategory = z.strictObject({ name: z.string().optional(), icon: z.string().optional(), color: z.enum(CATEGORY_COLORS).optional() });
-const newCategory = z.strictObject({ name: z.string().trim().min(1), icon: z.string().default(''), color: z.enum(CATEGORY_COLORS).default('orange') });
+const newCategory = z.strictObject({ name: z.string().trim().min(1), icon: z.string().default(''), color: z.enum(CATEGORY_COLORS).optional() });
 
 export function registerCategoryRoutes({ app, store, state }: RouteContext): void {
   app.post('/api/categories', async (request) => {
     const body = parseBody(newCategory, request.body);
     const id = await store.mutate((draft) => {
       const newId = slugId(body.name, draft.categories.map((c) => c.id));
-      draft.categories.push({ id: newId, name: body.name, icon: body.icon, color: body.color, order: nextOrder(draft.categories) });
+      draft.categories.push({ id: newId, name: body.name, icon: body.icon, color: body.color ?? freeColor(draft.categories.map((c) => c.color)), order: nextOrder(draft.categories) });
       return newId;
     });
     return { ...state(), created: id };

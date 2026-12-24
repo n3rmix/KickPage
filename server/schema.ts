@@ -7,6 +7,15 @@ export const ALL_CATEGORY = 'all';
 export const THEMES = ['dark', 'light', 'system', 'ember', 'retro-terminal'] as const;
 export const ACCENTS = ['green', 'amber', 'cyan'] as const;
 export const CATEGORY_COLORS = ['orange', 'amber', 'green', 'blue', 'purple', 'pink', 'red', 'gray'] as const;
+/** The order in which categories get a color of their own. */
+const AUTO_COLORS = ['orange', 'blue', 'green', 'purple', 'pink', 'amber', 'red', 'gray'] as const;
+
+/** A color that is not used yet, or the least used one. */
+export function freeColor(used: string[]): (typeof CATEGORY_COLORS)[number] {
+  const count = (color: string) => used.filter((other) => other === color).length;
+  return [...AUTO_COLORS].sort((a, b) => count(a) - count(b))[0];
+}
+
 export const WIDGET_TYPES = ['bookmarks', 'rss', 'search', 'notes', 'status', 'openrouter', 'briefing'] as const;
 
 const SAFE_LINK_PROTOCOLS = new Set(['http:', 'https:', 'mailto:', 'ftp:', 'ssh:']);
@@ -78,7 +87,8 @@ export const categorySchema = z.strictObject({
   id: id.refine((v) => v !== ALL_CATEGORY, '"all" is reserved for the built-in view'),
   name: z.string().trim().min(1).max(60),
   icon: z.string().max(16).default(''),
-  color: z.enum(CATEGORY_COLORS).default('orange'),
+  /** Left out: chosen by KickPage, a different one for each category. */
+  color: z.enum(CATEGORY_COLORS).optional(),
   order,
 });
 
@@ -104,7 +114,11 @@ const widgetBase = {
   span: z.number().int().min(1).max(3).default(1),
 };
 
-const bookmarksSettings = z.strictObject({ links: z.array(bookmarkSchema).max(500).default([]) });
+const bookmarksSettings = z.strictObject({
+  links: z.array(bookmarkSchema).max(500).default([]),
+  /** A list with descriptions, or a grid of icons. */
+  layout: z.enum(['list', 'grid']).default('list'),
+});
 const rssSettings = z.strictObject({
   feeds: z.array(feedSchema).max(100).default([]),
   rules: z.array(ruleSchema).max(50).default([]),
@@ -217,7 +231,7 @@ export const categoriesFileSchema = z.strictObject({ categories: z.array(categor
 export const widgetsFileSchema = z.strictObject({ widgets: z.array(widgetSchema).max(300).default([]) });
 
 export type Settings = z.infer<typeof settingsSchema>;
-export type Category = z.infer<typeof categorySchema>;
+export type Category = z.infer<typeof categorySchema> & { color: (typeof CATEGORY_COLORS)[number] };
 export type Widget = z.infer<typeof widgetSchema>;
 export type WidgetType = Widget['type'];
 export type Bookmark = z.infer<typeof bookmarkSchema>;
@@ -249,6 +263,17 @@ function duplicates(ids: string[]): string[] {
   return [...new Set(ids.filter((v, i) => ids.indexOf(v) !== i))];
 }
 
+function withColors(categories: z.infer<typeof categorySchema>[]): Category[] {
+  // Older versions saved orange for every category nobody had picked a color for. All orange means: not picked.
+  const unpicked = categories.length > 1 && categories.every((c) => c.color === 'orange');
+  const used = unpicked ? [] : categories.flatMap((c) => c.color ?? []);
+  return categories.map((category) => {
+    const color = (unpicked ? undefined : category.color) ?? freeColor(used);
+    if (unpicked || !category.color) used.push(color);
+    return { ...category, color };
+  });
+}
+
 /** Validates the three documents together, including cross-file references. */
 export function validateBundle(raw: { settings: unknown; categories: unknown; widgets: unknown }): ConfigBundle {
   const settings = settingsSchema.safeParse(raw.settings ?? {});
@@ -278,5 +303,5 @@ export function validateBundle(raw: { settings: unknown; categories: unknown; wi
   }
   if (issues.length) throw new ConfigError(issues);
 
-  return { settings: settings.data, categories: categories.data.categories, widgets: widgets.data.widgets };
+  return { settings: settings.data, categories: withColors(categories.data.categories), widgets: widgets.data.widgets };
 }

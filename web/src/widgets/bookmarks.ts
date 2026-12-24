@@ -42,7 +42,14 @@ export async function checkBookmarks(widget: BookmarksWidget): Promise<void> {
 }
 
 function icon(link: Bookmark): HTMLElement {
-  const letter = () => h('span', { class: 'bookmark-icon', 'aria-hidden': 'true' }, link.title.slice(0, 1).toUpperCase());
+  const letter = () => {
+    const tile = h('span', { class: 'bookmark-icon bookmark-letter', 'aria-hidden': 'true' }, [...link.title][0].toUpperCase());
+    // The same site always gets the same color.
+    let hash = 0;
+    for (const char of link.title) hash = (hash * 31 + char.codePointAt(0)!) % 360;
+    tile.style.setProperty('--hue', String(hash));
+    return tile;
+  };
   const image = (src: string) => {
     const img = h('img', { class: 'bookmark-icon', src, alt: '', loading: 'lazy', referrerpolicy: 'no-referrer' });
     img.addEventListener('error', () => img.replaceWith(letter()));
@@ -92,26 +99,27 @@ export function bookmarksBody(widget: BookmarksWidget): HTMLElement {
     return save(next);
   };
   const checked = checks.get(widget.id)?.results;
+  const grid = widget.settings.layout === 'grid' && !ui.editing; // the edit buttons need the width of a list
 
   return h(
     'div',
     {},
     h(
       'ul',
-      { class: 'rows' },
+      { class: grid ? 'rows bookmark-grid' : 'rows' },
       ...links.map((link, index) =>
         h(
           'li',
           { class: 'row' },
           h(
             'a',
-            { class: 'bookmark', href: link.url, target: '_blank', rel: 'noopener noreferrer', title: link.url },
+            { class: 'bookmark', href: link.url, target: '_blank', rel: 'noopener noreferrer', title: grid && link.description ? `${link.description}\n${link.url}` : link.url },
             icon(link),
             h(
               'span',
               { class: 'min-w-0' },
-              h('span', { class: 'block truncate' }, link.title),
-              link.description && h('span', { class: 'block truncate muted text-xs' }, link.description),
+              h('span', { class: grid ? 'bookmark-name' : 'block truncate' }, link.title),
+              !grid && link.description && h('span', { class: 'block truncate muted text-xs' }, link.description),
             ),
           ),
           checkBadge(checked?.get(link.url)),

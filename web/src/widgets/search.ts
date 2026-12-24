@@ -3,6 +3,7 @@ import { api } from '../api.ts';
 import { setState, ui, undoable } from '../context.ts';
 import { openForm } from '../dialogs.ts';
 import { button, h } from '../dom.ts';
+import { icon } from '../icons.ts';
 import { resolveSearch } from './search-routes.ts';
 
 type SearchWidget = Extract<Widget, { type: 'search' }>;
@@ -104,8 +105,10 @@ export function searchBody(widget: SearchWidget): HTMLElement {
       },
     },
     h('span', { class: 'prompt', 'aria-hidden': 'true' }, '>', h('span', { class: 'cursor' }, '_')),
+    h('span', { class: 'search-icon' }, icon('search')),
     input,
+    hint,
     h('button', { type: 'submit', class: 'btn' }, 'Search'),
   );
-  return h('div', {}, ui.editing && routeEditor(widget), form, hint);
+  return h('div', {}, ui.editing && routeEditor(widget), form);
 }

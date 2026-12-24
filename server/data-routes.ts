@@ -113,7 +113,7 @@ export function registerDataRoutes(app: FastifyInstance, store: ConfigStore, sta
           category_id: categoryId,
           span: 1,
           order: nextOrder(draft.widgets),
-          settings: { links: group.links.map(toLink) },
+          settings: { links: group.links.map(toLink), layout: 'list' },
         });
         summary.links += group.links.length;
         summary.widgets++;

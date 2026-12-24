@@ -8,8 +8,10 @@ import { showLogin } from './login.ts';
 import { change, onRender, onRenderWidget, onReset, reload, rerender, resetCaches, setState, ui } from './context.ts';
 import { button, emptyState, h, relativeTime, toast } from './dom.ts';
 import { openShortcutsHelp } from './shortcuts.ts';
+import { iconButton } from './icons.ts';
 import { THEME_NAMES } from './labels.ts';
 import * as manage from './manage.ts';
+import { packCards } from './packing.ts';
 import './styles.css';
 import { bookmarksBody, checkBookmarks } from './widgets/bookmarks.ts';
 import { briefingBody, clearBriefings, loadBriefing } from './widgets/briefing.ts';
@@ -95,10 +97,8 @@ function toggleCompact(): void {
     // Storage can be full or blocked; the mode still works for this page view.
   }
   applyCompact();
-  document.querySelectorAll<HTMLButtonElement>('[data-compact-toggle]').forEach((control) => {
-    control.setAttribute('aria-pressed', String(compact));
-    control.title = compact ? 'Compact mode is on' : 'Compact mode is off';
-  });
+  document.getElementById('compact-toggle')?.setAttribute('aria-pressed', String(compact));
+  packCards([...cards.values()].map((drawn) => drawn.element)); // the gaps are smaller
 }
 
 // ---- collapsed widgets --------------------------------------------------------
@@ -134,9 +134,9 @@ function paintCollapsed(id: string): void {
   region?.toggleAttribute('inert', folded);
   const control = element.querySelector<HTMLButtonElement>('.collapse-toggle');
   if (!control) return;
-  control.textContent = folded ? 'Expand' : 'Collapse';
   control.setAttribute('aria-expanded', String(!folded));
-  control.title = folded ? 'Expand this widget' : 'Fold this widget';
+  control.title = folded ? 'Expand' : 'Collapse';
+  control.setAttribute('aria-label', control.title);
 }
 
 function toggleCollapsed(id: string): void {
@@ -147,19 +147,22 @@ function toggleCollapsed(id: string): void {
   updateCollapseAll();
 }
 
+/** Search fields have no title bar, so there is nothing to fold them into. */
+const foldable = (widget: Widget) => widget.type !== 'search';
+
 const allCollapsed = () => {
-  const widgets = visibleWidgets();
+  const widgets = visibleWidgets().filter(foldable);
   return widgets.length > 0 && widgets.every((w) => collapsed.has(w.id));
 };
 
 function updateCollapseAll(): void {
-  const control = document.getElementById('collapse-all');
+  const control = document.querySelector('#collapse-all .more-label');
   if (control) control.textContent = allCollapsed() ? 'Expand all' : 'Collapse all';
 }
 
 function toggleAllCollapsed(): void {
   const open = !allCollapsed(); // fold everything unless all are already folded
-  for (const widget of visibleWidgets()) {
+  for (const widget of visibleWidgets().filter(foldable)) {
     if (open) collapsed.add(widget.id);
     else collapsed.delete(widget.id);
     paintCollapsed(widget.id);
@@ -206,6 +209,67 @@ function dataMenu(): void {
   ]);
 }
 
+// ---- "more" menu ----------------------------------------------------------------
+let menuOpen = false;
+
+function setMenu(open: boolean): void {
+  menuOpen = open;
+  document.getElementById('more-menu')?.toggleAttribute('hidden', !open);
+  document.getElementById('more-toggle')?.setAttribute('aria-expanded', String(open));
+}
+
+/** Everything that is not needed all the time. */
+function moreMenu(): HTMLElement {
+  const { theme } = ui.data.settings;
+  const row = (id: string, label: string, run: () => void, props: Record<string, unknown> = {}, key?: string) =>
+    h(
+      'button',
+      {
+        type: 'button',
+        id,
+        class: 'more-item',
+        onclick: () => {
+          setMenu(false);
+          run();
+        },
+        ...props,
+      },
+      h('span', { class: 'more-label' }, label),
+      key && h('kbd', { class: 'kbd' }, key),
+    );
+  const select = h(
+    'select',
+    {
+      id: 'theme-select',
+      class: 'input',
+      onchange: (e: Event) => setTheme((e.target as HTMLSelectElement).value as Settings['theme']),
+    },
+    ...Object.entries(THEME_NAMES).map(([value, label]) => h('option', { value }, label)),
+  );
+  select.value = theme;
+  return h(
+    'div',
+    { class: 'more' },
+    iconButton('more', 'More', () => setMenu(!menuOpen), { id: 'more-toggle', 'aria-expanded': String(menuOpen), 'aria-controls': 'more-menu' }),
+    h(
+      'div',
+      { id: 'more-menu', class: 'more-menu', hidden: !menuOpen },
+      row('notes-search', 'Search notes', openNotesSearch),
+      row('collapse-all', allCollapsed() ? 'Expand all' : 'Collapse all', toggleAllCollapsed),
+      row('compact-toggle', 'Compact mode', toggleCompact, { 'aria-pressed': String(compact) }),
+      row('retro-toggle', 'Retro terminal', toggleRetro, { 'aria-pressed': String(theme === 'retro-terminal') }, 't'),
+      row('shortcuts-help', 'Keyboard shortcuts', openShortcutsHelp, {}, '?'),
+      h('label', { class: 'more-theme' }, 'Theme', select),
+    ),
+  );
+}
+document.addEventListener('pointerdown', (event) => {
+  if (menuOpen && !(event.target as Element).closest('.more')) setMenu(false);
+});
+document.addEventListener('focusin', (event) => {
+  if (menuOpen && !(event.target as Element).closest('.more')) setMenu(false);
+});
+
 function header(): void {
   const { settings, categories } = ui.data;
   const retro = settings.theme === 'retro-terminal';
@@ -222,22 +286,12 @@ function header(): void {
       color && h('span', { class: `tab-dot color-${color}`, 'aria-hidden': 'true' }),
       label,
     );
-  const select = h(
-    'select',
-    {
-      class: 'input w-auto',
-      'aria-label': 'Theme',
-      onchange: (e: Event) => setTheme((e.target as HTMLSelectElement).value as Settings['theme']),
-    },
-    ...Object.entries(THEME_NAMES).map(([value, label]) => h('option', { value }, label)),
-  );
-  select.value = settings.theme;
-
   const filter = h('input', {
     class: 'input filter-input',
     type: 'search',
-    placeholder: 'Filter widgets…',
+    placeholder: 'Filter…',
     'aria-label': 'Filter widgets and bookmarks',
+    title: 'Filter widgets and bookmarks (f)',
     autocomplete: 'off',
     value: ui.filter,
     oninput: (event: Event) => {
@@ -246,36 +300,29 @@ function header(): void {
     },
   });
 
-  $('header').replaceChildren(
+  const bar = $('header');
+  // A redraw keeps the focus on the control that caused it, and the place in a row of many tabs.
+  const focused = bar.contains(document.activeElement) ? document.activeElement!.id : '';
+  const scrolled = bar.querySelector('.tabs')?.scrollLeft ?? 0;
+  bar.replaceChildren(
     h(
       'div',
-      { class: 'mx-auto flex w-full max-w-[1500px] flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2' },
+      { class: 'topbar-row' },
       h('h1', { class: 'app-title' }, settings.title),
       h(
         'nav',
-        { class: 'flex flex-1 flex-wrap gap-1', 'aria-label': 'Categories' },
+        { class: 'tabs', 'aria-label': 'Categories' },
         tab('all', 'All'),
         ...categories.map((c) => tab(c.id, `${retro ? '' : c.icon} ${c.name}`.trim(), c.color)),
       ),
       h(
         'div',
-        { class: 'flex flex-wrap items-center gap-2' },
+        { class: 'topbar-tools' },
         h('span', { id: 'status-strip', hidden: true }),
         filter,
-        button('Search notes', openNotesSearch, { title: 'Search all notes' }),
-        button(allCollapsed() ? 'Expand all' : 'Collapse all', toggleAllCollapsed, {
-          id: 'collapse-all',
-          title: 'Fold or open all widgets on this page',
-        }),
-        button('Compact', toggleCompact, {
-          'aria-pressed': String(compact),
-          'data-compact-toggle': true,
-          title: compact ? 'Compact mode is on' : 'Compact mode is off',
-        }),
-        button('?', openShortcutsHelp, { 'aria-label': 'Keyboard shortcuts', title: 'Keyboard shortcuts (?)' }),
-        select,
-        button('>_', toggleRetro, { 'aria-pressed': String(retro), 'aria-label': 'Toggle retro terminal theme', title: 'Retro terminal (t)' }),
+        moreMenu(),
         button(ui.editing ? 'Done' : 'Settings', toggleEdit, {
+          id: 'edit-toggle',
           class: ui.editing ? 'btn-primary' : '',
           'aria-pressed': String(ui.editing),
           title: 'Edit mode (e)',
@@ -283,6 +330,15 @@ function header(): void {
       ),
     ),
   );
+  const tabs = bar.querySelector<HTMLElement>('.tabs')!;
+  tabs.scrollLeft = scrolled;
+  const current = tabs.querySelector<HTMLElement>('[aria-current]');
+  if (current) {
+    const left = current.offsetLeft - tabs.offsetLeft;
+    if (left < tabs.scrollLeft) tabs.scrollLeft = left - 24;
+    else if (left + current.offsetWidth > tabs.scrollLeft + tabs.clientWidth) tabs.scrollLeft = left + current.offsetWidth - tabs.clientWidth + 24;
+  }
+  if (focused) document.getElementById(focused)?.focus({ preventScroll: true });
   paintStatusStrip();
 }
 
@@ -399,8 +455,8 @@ function card(widget: Widget): HTMLElement {
   const tools: HTMLElement[] = [];
   if (widget.type === 'rss') {
     tools.push(
-      button('Mark all read', () => void markAllRead(widget)),
-      button('Refresh', async (event) => {
+      iconButton('read', 'Mark all read', () => void markAllRead(widget)),
+      iconButton('refresh', 'Refresh', async (event) => {
         const control = event.currentTarget as HTMLButtonElement;
         control.disabled = true;
         await loadFeeds(widget, true);
@@ -408,34 +464,31 @@ function card(widget: Widget): HTMLElement {
       }),
     );
   }
-  if (widget.type === 'bookmarks') tools.push(button('Check links', () => void checkBookmarks(widget)));
-  if (widget.type === 'status') tools.push(button('Check now', () => void loadStatus(widget, true)));
-  if (widget.type === 'openrouter') tools.push(button('Refresh', () => void loadCredits(widget, true)));
+  if (widget.type === 'bookmarks') tools.push(iconButton('links', 'Check links', () => void checkBookmarks(widget)));
+  if (widget.type === 'status') tools.push(iconButton('refresh', 'Check now', () => void loadStatus(widget, true)));
+  if (widget.type === 'openrouter') tools.push(iconButton('refresh', 'Refresh', () => void loadCredits(widget, true)));
   if (widget.type === 'briefing') tools.push(button('Create now', () => void loadBriefing(widget, true), { class: 'briefing-create' }));
   if (ui.editing) {
     tools.push(
-      button('↑', () => moveWidget(widget.id, -1), { 'aria-label': 'Move earlier', 'data-move': '-1' }),
-      button('↓', () => moveWidget(widget.id, 1), { 'aria-label': 'Move later', 'data-move': '1' }),
-      button(`${widget.span}×`, () => void change('PATCH', `/api/widgets/${widget.id}`, { span: (widget.span % 3) + 1 }), {
-        'aria-label': `Width ${widget.span} of 3, change`,
-        title: 'Change width',
-      }),
-      button('Edit', () => manage.editWidgetDialog(widget)),
-      button('Del', () => manage.deleteWidgetDialog(widget)),
+      iconButton('up', 'Move earlier', () => moveWidget(widget.id, -1), { 'data-move': '-1' }),
+      iconButton('down', 'Move later', () => moveWidget(widget.id, 1), { 'data-move': '1' }),
+      iconButton('width', `Width ${widget.span} of 3, change`, () => void change('PATCH', `/api/widgets/${widget.id}`, { span: (widget.span % 3) + 1 })),
+      iconButton('edit', 'Edit', () => manage.editWidgetDialog(widget)),
+      iconButton('trash', 'Delete', () => manage.deleteWidgetDialog(widget)),
     );
   }
-  const folded = collapsed.has(widget.id);
-  tools.push(
-    button(folded ? 'Expand' : 'Collapse', () => toggleCollapsed(widget.id), {
-      class: 'collapse-toggle',
-      'aria-expanded': String(!folded),
-      title: folded ? 'Expand this widget' : 'Fold this widget',
-    }),
-  );
+  const folded = foldable(widget) && collapsed.has(widget.id);
+  if (foldable(widget)) {
+    tools.push(
+      iconButton('chevron', folded ? 'Expand' : 'Collapse', () => toggleCollapsed(widget.id), { class: 'collapse-toggle', 'aria-expanded': String(!folded) }),
+    );
+  }
+  const noteColor = widget.type === 'notes' ? noteColorClass(widget.id) : '';
+  const bare = widget.type === 'search' && !ui.editing; // only the field; edit mode shows the card around it
   return h(
     'section',
-    { class: `widget span-${widget.span}${folded ? ' collapsed' : ''}${widget.type === 'notes' ? noteColorClass(widget.id) : ''}`, 'data-id': widget.id, 'aria-label': widget.title },
-    h(
+    { class: `widget span-${widget.span}${folded ? ' collapsed' : ''}${bare ? ' widget-bare' : noteColor || ` category-line color-${category.color}`}`, 'data-id': widget.id, 'aria-label': widget.title },
+    !bare && h(
       'header',
       { class: 'widget-header' },
       h('h2', { class: 'widget-title' }, widget.title),
@@ -475,7 +528,7 @@ function signatureOf(widget: Widget): string {
   const { settings, categories } = ui.data;
   return JSON.stringify([
     { ...widget, order: 0 },
-    categories.find((c) => c.id === widget.category_id)?.name,
+    categories.filter((c) => c.id === widget.category_id).map((c) => [c.name, c.color]),
     ui.category === 'all',
     ui.editing,
     widget.type === 'rss' && [settings.watchlist_rules, settings.cve_details],
@@ -502,6 +555,7 @@ function renderWidget(id: string): void {
   const next = cardFor(widget);
   drawn.element.replaceWith(next.element);
   cards.set(id, next);
+  packCards([...cards.values()].map((entry) => entry.element));
   applyFilter();
 }
 
@@ -511,6 +565,7 @@ function grid(): void {
   const board = $('grid');
   const widgets = visibleWidgets();
   board.classList.toggle('editing', ui.editing);
+  board.classList.toggle('packed', widgets.length > 0);
   const next = widgets.map(cardFor);
   cards = new Map(next.map((entry) => [entry.element.dataset.id!, entry]));
   // Leave cards that stay in place alone: moving them would reset their scroll position.
@@ -518,9 +573,11 @@ function grid(): void {
   if (board.childElementCount !== elements.length || elements.some((element, i) => board.children[i] !== element)) board.replaceChildren(...elements);
   if (!widgets.length) {
     cards.clear();
+    packCards([]);
     board.replaceChildren(h('div', { class: 'empty' }, emptyState('Nothing here yet.', 'Add widget', manage.addWidgetDialog)));
     return;
   }
+  packCards(elements);
   applyFilter();
 
   // Dragging works in normal view too. Widgets shift while you drag, and the order is saved on drop.
@@ -590,6 +647,11 @@ async function checkForChanges(): Promise<void> {
 
 document.addEventListener('keydown', (event) => {
   const target = event.target as HTMLElement;
+  if (event.key === 'Escape' && menuOpen) {
+    setMenu(false);
+    document.getElementById('more-toggle')?.focus();
+    return;
+  }
   if (!ui.data || event.metaKey || event.ctrlKey || event.altKey || document.querySelector('dialog[open]')) return;
   if (target.matches('input, textarea, select')) {
     if (event.key === 'Escape') target.blur();

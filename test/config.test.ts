@@ -38,7 +38,22 @@ describe('config validation', () => {
     const result = validateBundle(bundle([widget]));
     assert.equal(result.settings.theme, 'dark');
     assert.equal(result.widgets[0].span, 1);
-    assert.deepEqual(result.widgets[0].settings, { links: [] });
+    assert.deepEqual(result.widgets[0].settings, { links: [], layout: 'list' });
+  });
+
+  it('gives categories without a chosen color different ones and keeps chosen ones', () => {
+    const colors = (list: (string | undefined)[]) => {
+      const input = bundle([]);
+      input.categories = { categories: list.map((color, i) => ({ id: i ? `c${i}` : 'home', name: `C${i}`, order: i, ...(color && { color }) })) } as never;
+      return validateBundle(input).categories.map((category) => category.color);
+    };
+    assert.deepEqual(colors([undefined, undefined, undefined]), ['orange', 'blue', 'green']);
+    assert.deepEqual(colors([undefined, 'orange', undefined]), ['blue', 'orange', 'green']);
+    assert.deepEqual(colors(['pink', 'pink']), ['pink', 'pink']);
+    // Saved by an older version, which wrote orange for everything.
+    assert.deepEqual(colors(['orange', 'orange', 'orange']), ['orange', 'blue', 'green']);
+    assert.deepEqual(colors(['orange']), ['orange']);
+    assert.equal(new Set(colors(Array(8).fill(undefined))).size, 8);
   });
 
   const invalid: [string, ReturnType<typeof bundle>, RegExp][] = [

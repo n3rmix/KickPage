@@ -256,6 +256,16 @@ export async function markAllRead(widget: RssWidget): Promise<void> {
   }
 }
 
+/** Fades the last lines of a list while there is more to scroll to. */
+function fadeEnd(list: HTMLElement): HTMLElement {
+  const update = () => list.classList.toggle('more', list.scrollHeight - list.scrollTop - list.clientHeight > 4);
+  list.addEventListener('scroll', update, { passive: true });
+  const observer = new ResizeObserver(update); // also runs once the list is on the page
+  observer.observe(list);
+  for (const row of list.children) observer.observe(row);
+  return list;
+}
+
 function content(widget: RssWidget, entry: CachedFeed): HTMLElement[] {
   if (!entry.data) return [h('p', { class: 'muted text-sm' }, entry.failure ?? 'Loading…')];
   const notices = [
@@ -272,11 +282,11 @@ function content(widget: RssWidget, entry: CachedFeed): HTMLElement[] {
     ...entry.data.broken_rules.map((rule) => h('p', { class: 'badge-error' }, `Rule “${rule}” took too long and was skipped.`)),
   ];
 
-  const items = entry.data.items.map((item) =>
+  const items = entry.data.items.map((item, position) =>
     h(
       'li',
       {
-        class: `article${item.read ? ' read' : ''}${item.matches.length ? ' hit' : ''}${item.saved ? ' saved' : ''}${entry.fresh?.has(item.key) ? ' fresh' : ''}`,
+        class: `article${position === 0 ? ' lead' : ''}${item.read ? ' read' : ''}${item.matches.length ? ' hit' : ''}${item.saved ? ' saved' : ''}${entry.fresh?.has(item.key) ? ' fresh' : ''}`,
         'data-key': item.key,
         onanimationend: (event: AnimationEvent) => {
           if (event.animationName !== 'fresh-pulse') return;
@@ -302,6 +312,10 @@ function content(widget: RssWidget, entry: CachedFeed): HTMLElement[] {
               onauxclick: () => setRead(widget.id, storyKeys(item), true), // middle click
             }, item.title)
           : h('span', { class: 'article-title' }, item.title),
+      ),
+      h(
+        'div',
+        { class: 'article-actions' },
         button('✎', () => addToNoteDialog(item, widget.category_id), { class: 'note-toggle', 'aria-label': 'Add to note', title: 'Add to note' }),
         button(item.saved ? '★' : '☆', (event) => {
           const row = (event.currentTarget as HTMLElement).closest<HTMLElement>('[data-key]')!;
@@ -336,7 +350,7 @@ function content(widget: RssWidget, entry: CachedFeed): HTMLElement[] {
   );
   const output: HTMLElement[] = [
     ...notices,
-    items.length ? h('ul', { class: 'articles' }, ...items) : h('p', { class: 'muted text-sm' }, 'No articles.'),
+    items.length ? fadeEnd(h('ul', { class: 'articles' }, ...items)) : h('p', { class: 'muted text-sm' }, 'No articles.'),
   ];
   if (entry.data.hidden > 0) output.push(h('p', { class: 'muted mt-1 text-xs' }, `${entry.data.hidden} hidden by your rules`));
 
@@ -378,7 +392,12 @@ function paint(id: string): void {
   const entry = cache.get(id);
   const widget = ui.data.widgets.find((w) => w.id === id);
   const target = card(id)?.querySelector('.rss-content');
-  if (entry && target && widget?.type === 'rss') target.replaceChildren(...content(widget, entry));
+  if (entry && target && widget?.type === 'rss') {
+    const scrolled = target.querySelector('.articles')?.scrollTop ?? 0;
+    target.replaceChildren(...content(widget, entry));
+    const list = target.querySelector('.articles');
+    if (scrolled && list) list.scrollTop = scrolled;
+  }
   updateChip(id);
   updateSavedChip(id);
   paintNewsTicker();

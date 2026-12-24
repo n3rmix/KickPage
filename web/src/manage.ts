@@ -198,6 +198,8 @@ const briefingSettings = (v: Record<string, string>) => ({
   daily_budget_usd: Number(v.b_budget),
 });
 
+const layoutField = (value: string): Field => ({ name: 'layout', label: 'Show links as', type: 'select', value, options: [['list', 'List with descriptions'], ['grid', 'Grid of icons']] });
+
 export function addWidgetDialog(): void {
   openForm({
     title: 'Add widget',
@@ -214,6 +216,7 @@ export function addWidgetDialog(): void {
         required: true,
         showIf: (v) => v.type === 'search',
       },
+      { ...layoutField('list'), showIf: (v) => v.type === 'bookmarks' },
       ...briefingFields(null, (v) => v.type === 'briefing'),
     ],
     onSubmit: async (v) => {
@@ -223,7 +226,7 @@ export function addWidgetDialog(): void {
           title: v.title,
           category_id: v.category_id,
           span: Number(v.span),
-          settings: v.type === 'search' ? { url_template: v.url_template } : v.type === 'briefing' ? briefingSettings(v) : {},
+          settings: v.type === 'search' ? { url_template: v.url_template } : v.type === 'briefing' ? briefingSettings(v) : v.type === 'bookmarks' ? { layout: v.layout } : {},
         }),
       );
     },
@@ -232,6 +235,7 @@ export function addWidgetDialog(): void {
 
 export function editWidgetDialog(widget: Widget): void {
   const revision = ui.data.revision;
+  const bookmarks = widget.type === 'bookmarks' ? widget.settings : null;
   const search = widget.type === 'search' ? widget.settings : null;
   const rss = widget.type === 'rss' ? widget.settings : null;
   const status = widget.type === 'status' ? widget.settings : null;
@@ -247,6 +251,7 @@ export function editWidgetDialog(widget: Widget): void {
             { name: 'placeholder', label: 'Placeholder', value: search.placeholder },
           ]
         : []),
+      ...(bookmarks ? [layoutField(bookmarks.layout)] : []),
       ...(status ? [{ name: 'interval_seconds', label: 'Check every (seconds)', type: 'number' as const, value: status.interval_seconds, min: 10, max: 3600, required: true }] : []),
       ...(rss ? [{ name: 'hide_read', label: 'Hide articles I have read', type: 'checkbox' as const, value: rss.hide_read }] : []),
       ...(rss ? [{ name: 'group_stories', label: 'Group the same story from different feeds', type: 'checkbox' as const, value: rss.group_stories }] : []),
@@ -260,6 +265,7 @@ export function editWidgetDialog(widget: Widget): void {
           title: v.title,
           category_id: v.category_id,
           span: Number(v.span),
+          ...(bookmarks ? { settings: { layout: v.layout } } : {}),
           ...(search ? { settings: { url_template: v.url_template, placeholder: v.placeholder } } : {}),
           ...(rss ? { settings: { hide_read: v.hide_read === 'true', group_stories: v.group_stories === 'true' } } : {}),
           ...(widget.type === 'briefing' ? { settings: briefingSettings(v) } : {}),
@@ -288,13 +294,13 @@ export function categoryDialog(category?: Category): void {
     fields: [
       { name: 'name', label: 'Name', value: category?.name, required: true },
       { name: 'icon', label: 'Icon (emoji)', value: category?.icon },
-      { name: 'color', label: 'Tab color', type: 'select', value: category?.color ?? 'orange', options: Object.entries(CATEGORY_COLOR_NAMES) },
+      { name: 'color', label: 'Tab color', type: 'select', value: category?.color ?? '', options: [...(category ? [] : [['', 'Automatic'] as [string, string]]), ...Object.entries(CATEGORY_COLOR_NAMES)], hint: 'Also shown as a line on the cards of this category.' },
     ],
     onSubmit: async (values) => {
       if (category) {
         setState(await api('PATCH', `/api/categories/${category.id}`, values, revision));
       } else {
-        const result = await api<AppState & { created: string }>('POST', '/api/categories', values);
+        const result = await api<AppState & { created: string }>('POST', '/api/categories', { ...values, color: values.color || undefined });
         ui.category = result.created;
         setState(result);
       }

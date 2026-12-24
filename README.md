@@ -278,8 +278,9 @@ rules:
   - { match: sponsored, action: hide }
 ```
 
-Opening an article, or the `✓` button, marks it read (`↺` marks it unread again). A chip in the widget header
-counts the unread ones, **Mark all read** clears them, and `hide_read: true` (checkbox in the widget's edit
+Point at an article to see its buttons (on touch screens they are always visible). Opening an article, or the
+`✓` button, marks it read (`↺` marks it unread again). A chip in the widget header
+counts the unread ones, **Mark all read** (double check mark) clears them, and `hide_read: true` (checkbox in the widget's edit
 dialog) hides what you have read. A pattern that is invalid or too slow is reported in the widget and skipped.
 
 The `☆` button on an article saves it (`★` removes it). Saved articles stay in the widget under **Saved
@@ -372,13 +373,20 @@ every 5 seconds). Old `interval_minutes` values in `widgets.yaml` are ignored.
 - **Drag to reorder**: grab any widget by its title bar. Widgets shift while you drag, and the new order
   is saved when you drop it. Drop a widget on a category tab to move it there. This works in normal view
   and in edit mode.
-- **Fold widgets**: the **Collapse** button on a widget folds it into a thin title bar, and **Expand**
-  opens it again. The fold is saved in this browser. **Collapse all** / **Expand all** in the header
-  folds or opens every widget on the page.
+- **More menu** (`⋯` in the header): search notes, collapse all, compact mode, retro terminal, keyboard
+  shortcuts and the theme.
+- **Widget buttons** are icons; point at one to see its name.
+- **No gaps**: a short widget moves up into the space beside a tall one, so widgets are not always in strict rows.
+- **Category colors**: each category gets its own color, shown on its tab and as a line on its widgets. Choose
+  another in edit mode. If every category is orange (what older versions saved), KickPage assigns new colors.
+- **Bookmarks as icons**: set **Show links as** to **Grid of icons** in the edit dialog of a bookmarks widget.
+- **Fold widgets**: the arrow on a widget folds it into a thin title bar and opens it again. The fold is
+  saved in this browser. **Collapse all** / **Expand all** in the `⋯` menu folds or opens every widget on
+  the page. Search fields have no title bar outside edit mode and do not fold.
 - **Links open in a new tab**: bookmarks, articles, links in notes and search results open in another
   tab, so KickPage stays open.
-- **Edit mode**: add, edit and delete categories, widgets, links and feeds. `↑`/`↓` change the order from
-  the keyboard, and the `1×` button cycles the width.
+- **Edit mode**: add, edit and delete categories, widgets, links and feeds. The up and down arrows change the order
+  from the keyboard, and the `↔` button cycles the width.
 - **Check links**: a bookmarks widget has a **Check links** button. The server tests each http(s) link and
   marks dead ones (for example `HTTP 404`). Links use the same address rules as feeds, so private addresses
   show **Not checked** unless you set `ALLOW_PRIVATE_RSS_URLS=true`. Links with other schemes such as `mailto:` are skipped.
@@ -393,13 +401,13 @@ every 5 seconds). Old `interval_minutes` values in `widgets.yaml` are ignored.
   nothing selected to insert a placeholder; click a button again to undo its formatting. `Ctrl`/`Cmd`+`B`,
   `I` and `K` work as shortcuts, and `Enter` continues a list (a second `Enter` on an empty item ends it).
   Checkboxes in a note can be ticked directly in the rendered view. **Minimize** folds a note to a small
-  **Show** button; KickPage remembers this in the browser. **Search notes** in the header searches the text
+  **Show** button; KickPage remembers this in the browser. **Search notes** in the `⋯` menu searches the text
   of all notes; click a result to jump to that note. A minimized note opens when you jump to it.
   If a note was changed on another device while you were writing, KickPage asks which text to keep.
 
 ## Themes
 
-Pick one in the header, or press `>_` to switch the retro terminal theme on and off. The choice is saved to
+Pick one in the `⋯` menu, or press `t` to switch the retro terminal theme on and off. The choice is saved to
 `config.yaml`. Choose **Ember** for a warm dark look: near-black cards, cream ink, an orange accent, a
 floating glass header and a faint hairline grid behind the page. The terminal theme uses JetBrains Mono
 (bundled), square borders and optional static
