@@ -4,7 +4,9 @@
  */
 import { Script, createContext, runInNewContext } from 'node:vm';
 
-const PROBES = ['a'.repeat(32) + '!', 'ab'.repeat(20) + '!', ' '.repeat(32) + '!', '1'.repeat(32) + 'x'];
+// Runs of every length up to 32: a pattern such as (.*a){20} is only slow on texts that just miss a match (19 times "a").
+const RUNS = Array.from({ length: 32 }, (_, i) => 'a'.repeat(i + 1) + '!');
+const PROBES = [...RUNS, 'ab'.repeat(20) + '!', ' '.repeat(32) + '!', '1'.repeat(32) + 'x'];
 const problems = new Map<string, string | null>();
 
 /** Explains why a pattern cannot be used, or returns null. Used when config is saved or loaded. */
@@ -16,7 +18,7 @@ export function regexProblem(pattern: string): string | null {
   try {
     new RegExp(pattern, 'i');
     try {
-      runInNewContext('probes.some((s) => new RegExp(p, "i").test(s))', { p: pattern, probes: PROBES }, { timeout: 50 });
+      runInNewContext('const re = new RegExp(p, "i"); for (const s of probes) re.test(s)', { p: pattern, probes: PROBES }, { timeout: 50 });
     } catch {
       problem = 'regular expression is too slow (avoid nested repetition such as (a+)+)';
     }
