@@ -30,6 +30,11 @@ class WidgetStateFile<T> {
     this.#path = path;
   }
 
+  /** Called while restore has exclusive access to the data directory. */
+  invalidate(): void {
+    this.#data = null;
+  }
+
   async #load(): Promise<Record<string, Record<string, T>>> {
     if (!this.#data) {
       try {

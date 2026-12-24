@@ -4,6 +4,7 @@
  */
 import { cp, mkdir, readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
+import { recoverRestore } from './restore-transaction.ts';
 
 const exists = (path: string) => stat(path).then(() => true, () => false);
 
@@ -24,6 +25,7 @@ export async function prepareDataDir({ dir, exampleDir, legacyDir }: DataDirOpti
     }
   }
   await mkdir(dir, { recursive: true });
+  await recoverRestore(dir);
   const hasConfig = (await readdir(dir)).some((name) => name.endsWith('.yaml'));
   if (!hasConfig && (await exists(exampleDir))) {
     await cp(exampleDir, dir, { recursive: true, errorOnExist: false, force: false });

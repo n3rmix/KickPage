@@ -1,18 +1,19 @@
 /** Import, export and backup endpoints. */
 import type { FastifyInstance } from 'fastify';
-import { mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { mkdir, open, readFile, readdir, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { z } from 'zod';
-import { replaceBackground } from './background.ts';
+import { restoreTransaction } from './restore-transaction.ts';
 import { buildBookmarksHtml, parseBookmarks } from './bookmarks.ts';
 import type { ExportFolder } from './bookmarks.ts';
 import { HttpError } from './errors.ts';
 import { buildOpml } from './feed.ts';
 import { byOrder, findWidget, nextOrder, parseBody, widgetId } from './helpers.ts';
 import type { ReadState, SavedState } from './read-state.ts';
-import { MAX_BACKUP_BYTES, parseBackup } from './restore.ts';
+import { BACKUP_LIMITS, MAX_BACKUP_BYTES } from './backup-limits.ts';
+import { parseBackup } from './restore.ts';
 import type { ConfigStore } from './store.ts';
-import type { TaskStore } from './tasks.ts';
 import { createZip } from './zip.ts';
 import type { ZipEntry } from './zip.ts';
 
@@ -28,31 +29,45 @@ const importSchema = z.strictObject({
 
 const attachment = (name: string) => `attachment; filename="${name}"`;
 
-async function readIfExists(path: string): Promise<Buffer | null> {
-  return readFile(path).catch((error: NodeJS.ErrnoException) => {
-    if (error.code === 'ENOENT') return null;
+async function filesIn(dir: string, extension: string): Promise<string[]> {
+  const names = await readdir(dir).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === 'ENOENT') return [];
     throw error;
   });
-}
-
-async function filesIn(dir: string, extension: string): Promise<string[]> {
-  const names = await readdir(dir).catch(() => [] as string[]);
   return names.filter((n) => n.endsWith(extension) && !n.startsWith('.')).sort();
 }
 
 /** Everything that is yours: the three YAML files, notes, tasks and read state. Not the disposable cache. */
 async function buildBackup(store: ConfigStore): Promise<Buffer> {
   const entries: ZipEntry[] = [];
-  const add = async (name: string, path: string) => {
-    const data = await readIfExists(path);
-    if (data) entries.push({ name, data, date: (await stat(path)).mtime });
+  let total = 0;
+  const add = async (name: string, path: string, optional = false) => {
+    const info = await stat(path).catch((error: NodeJS.ErrnoException) => {
+      if (optional && error.code === 'ENOENT') return null;
+      throw error;
+    });
+    if (!info) return;
+    total += info.size;
+    if (info.size > BACKUP_LIMITS.maxFileBytes || total > BACKUP_LIMITS.maxTotalBytes || entries.length >= BACKUP_LIMITS.maxEntries) {
+      throw new HttpError(422, 'Backup exceeds restore limits at ' + name + '. Stop KickPage and copy the data directory instead.');
+    }
+    entries.push({ name, data: await readFile(path), date: info.mtime });
   };
   for (const file of ['config.yaml', 'categories.yaml', 'widgets.yaml']) await add(file, join(store.dir, file));
   for (const file of await filesIn(store.notesDir, '.md')) await add(`notes/${file}`, join(store.notesDir, file));
   for (const file of await filesIn(join(store.dir, 'tasks'), '.json')) await add(`tasks/${file}`, join(store.dir, 'tasks', file));
-  for (const file of ['read.json', 'saved.json']) await add(`state/${file}`, join(store.stateDir, file));
+  for (const file of ['read.json', 'saved.json']) await add(`state/${file}`, join(store.stateDir, file), true);
   for (const file of await filesIn(store.backgroundDir, '')) await add(`background/${file}`, join(store.backgroundDir, file));
-  return createZip(entries);
+  const zip = createZip(entries);
+  const checked = parseBackup(zip);
+  const skipped = checked.ignored.find((name) => !name.startsWith('background/'));
+  if (skipped) throw new HttpError(422, 'Cannot restore ' + skipped + '. Check the filename before exporting.');
+  for (const name of [checked.bundle.settings.background_image, checked.bundle.settings.background_image_light]) {
+    if (name && !checked.backgrounds.some((image) => image.name === name)) {
+      throw new HttpError(422, 'Missing or invalid background: ' + name);
+    }
+  }
+  return zip;
 }
 
 const KEEP_SAFETY_COPIES = 5;
@@ -61,14 +76,30 @@ const KEEP_SAFETY_COPIES = 5;
 async function saveSafetyCopy(store: ConfigStore): Promise<string> {
   const dir = join(store.dir, 'backups');
   await mkdir(dir, { recursive: true });
-  const name = `before-restore-${new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)}.zip`;
-  await writeFile(join(dir, name), await buildBackup(store), { mode: 0o600 });
-  const old = (await filesIn(dir, '.zip')).filter((n) => n.startsWith('before-restore-')).reverse().slice(KEEP_SAFETY_COPIES);
-  for (const file of old) await rm(join(dir, file), { force: true });
+  const data = await buildBackup(store);
+  const name = `before-restore-${new Date().toISOString().replace(/[:.]/g, '-')}-${randomUUID()}.zip`;
+  const path = join(dir, name);
+  const handle = await open(path, 'wx', 0o600);
+  try {
+    try {
+      await handle.writeFile(data);
+      await handle.sync();
+    } finally {
+      await handle.close();
+    }
+  } catch (error) {
+    await rm(path, { force: true });
+    throw error;
+  }
   return name;
 }
 
-export function registerDataRoutes(app: FastifyInstance, store: ConfigStore, state: () => object, readState: ReadState, savedState: SavedState, tasks: TaskStore): void {
+async function pruneCopies(dir: string, current: string): Promise<void> {
+  const old = (await filesIn(dir, '.zip')).filter((n) => n !== current && n.startsWith('before-restore-')).reverse();
+  for (const file of old.slice(KEEP_SAFETY_COPIES - 1)) await rm(join(dir, file), { force: true });
+}
+
+export function registerDataRoutes(app: FastifyInstance, store: ConfigStore, state: () => object, readState: ReadState, savedState: SavedState): void {
   app.post('/api/bookmarks/import', async (request) => {
     const body = parseBody(importSchema, request.body);
     await store.refresh();
@@ -156,10 +187,11 @@ export function registerDataRoutes(app: FastifyInstance, store: ConfigStore, sta
 
   app.get('/api/backup', async (_request, reply) => {
     await store.refresh();
+    const archive = await buildBackup(store);
     return reply
       .header('content-type', 'application/zip')
       .header('content-disposition', attachment(`kickpage-backup-${new Date().toISOString().slice(0, 10)}.zip`))
-      .send(await buildBackup(store));
+      .send(archive);
   });
 
   // The zip is sent as the raw request body (not JSON), so it is limited separately from other requests.
@@ -170,11 +202,10 @@ export function registerDataRoutes(app: FastifyInstance, store: ConfigStore, sta
     if (!Buffer.isBuffer(request.body) || !request.body.length) throw new HttpError(400, 'Send the backup zip as the request body.');
     const backup = parseBackup(request.body); // validates everything first; nothing is written if it fails
     const safetyCopy = await saveSafetyCopy(store);
-    await store.replaceAll(backup.raw, backup.notes);
-    await tasks.replace(backup.tasks);
-    await readState.replace(backup.read);
-    await savedState.replace(backup.saved);
-    await replaceBackground(store, backup.backgrounds);
+    await restoreTransaction(store, backup, buildBackup);
+    readState.invalidate();
+    savedState.invalidate();
+    await pruneCopies(join(store.dir, 'backups'), safetyCopy).catch(console.error);
     const { widgets, categories } = backup.bundle;
     return {
       ...state(),

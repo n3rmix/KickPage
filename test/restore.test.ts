@@ -1,5 +1,9 @@
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
+import { ConfigStore } from '../server/store.ts';
+import { restoreTransaction } from '../server/restore-transaction.ts';
+import { DataGate } from '../server/data-gate.ts';
+import { BACKUP_LIMITS, MAX_BACKUP_BYTES } from '../server/backup-limits.ts';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
@@ -212,6 +216,97 @@ describe('data directory', () => {
 describe('export and import everything', () => {
   const send = (app: Awaited<ReturnType<typeof buildApp>>, body: Buffer, headers: Record<string, string> = {}) =>
     app.inject({ method: 'POST', url: '/api/restore', payload: body, headers: { 'x-kickpage': '1', 'content-type': 'application/zip', ...headers } });
+
+  it('round trips 215 large notes above the old 40 MiB ceiling', async (t) => {
+    const dir = await temp();
+    const app = await buildApp({ configDir: dir, scheduler: false });
+    t.after(async () => { await app.close(); await rm(dir, { recursive: true }); });
+    const body = 'a'.repeat(199_000);
+    for (let i = 0; i < 215; i++) await writeFile(join(dir, 'notes', 'note' + i + '.md'), body);
+    const zip = await app.inject('/api/backup');
+    assert.equal(zip.statusCode, 200);
+    await rm(join(dir, 'notes'), { recursive: true });
+    await mkdir(join(dir, 'notes'));
+    const result = await send(app, zip.rawPayload);
+    assert.equal(result.statusCode, 200, result.body);
+    assert.equal(result.json().summary.notes, 215);
+    for (let i = 0; i < 215; i++) assert.equal(await readFile(join(dir, 'notes', 'note' + i + '.md'), 'utf8'), body);
+  });
+
+  it('refuses an unusable export or safety copy without replacing live data', async (t) => {
+    const dir = await temp();
+    const app = await buildApp({ configDir: dir, scheduler: false });
+    t.after(async () => { await app.close(); await rm(dir, { recursive: true }); });
+    const path = join(dir, 'notes', 'huge.md');
+    await writeFile(path, Buffer.alloc(BACKUP_LIMITS.maxFileBytes + 1));
+    const result = await app.inject('/api/backup');
+    assert.equal(result.statusCode, 422);
+    assert.equal(result.headers['content-disposition'], undefined);
+    assert.equal((await send(app, goodZip())).statusCode, 422);
+    assert.deepEqual(await readdir(join(dir, 'notes')), ['huge.md']);
+    assert.throws(() => parseBackup(Buffer.alloc(MAX_BACKUP_BYTES + 1)), /compressed/);
+  });
+
+  it('keeps distinct recovery copies even with the same timestamp', async (t) => {
+    const dir = await temp();
+    const app = await buildApp({ configDir: dir, scheduler: false });
+    t.after(async () => { await app.close(); await rm(dir, { recursive: true }); });
+    t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+    const results = await Promise.all([send(app, goodZip()), send(app, goodZip())]);
+    const names = results.map((r) => r.json().summary.safety_copy);
+    assert.notEqual(names[0], names[1]);
+    const copies = await Promise.all(names.map(async (name) => parseBackup(await readFile(join(dir, name)))));
+    assert.deepEqual(copies.map((copy) => copy.notes.size).sort(), [0, 1]);
+  });
+
+  it('rolls back all replacements on a late failure, including absent files', async (t) => {
+    const dir = await temp();
+    t.after(() => rm(dir, { recursive: true }));
+    const store = new ConfigStore(dir);
+    await store.init();
+    const original = store.revision;
+    await writeFile(join(dir, 'notes', 'old.md'), 'old');
+    await writeFile(join(dir, 'state', 'saved.json'), '{}');
+    await writeFile(join(dir, 'background', 'old.png'), 'old');
+    const refresh = store.refresh.bind(store);
+    t.mock.method(store, 'refresh', async () => { await refresh(); throw new Error('late failure'); }, { times: 1 });
+    await assert.rejects(restoreTransaction(store, parseBackup(goodZip()), async () => {}), /late failure/);
+    assert.equal(store.revision, original);
+    assert.deepEqual(await readdir(store.notesDir), ['old.md']);
+    assert.equal(await readFile(join(store.notesDir, 'old.md'), 'utf8'), 'old');
+    assert.deepEqual(await readdir(store.stateDir), ['saved.json']);
+    assert.deepEqual(await readdir(store.backgroundDir), ['old.png']);
+    assert.ok(!(await readdir(dir)).includes('tasks'));
+  });
+
+  it('recovers an interrupted swap before creating defaults on startup', async (t) => {
+    const dir = await temp();
+    t.after(() => rm(dir, { recursive: true }));
+    const store = new ConfigStore(dir);
+    await store.init();
+    const pending = join(dir, '.restore-pending');
+    await mkdir(pending);
+    await writeFile(join(dir, 'notes', 'old.md'), 'original');
+    await rename(store.notesDir, join(pending, 'old-3'));
+    await mkdir(store.notesDir);
+    await writeFile(join(store.notesDir, 'new.md'), 'unfinished');
+    await rename(join(dir, 'config.yaml'), join(pending, 'old-0'));
+    const app = await buildApp({ configDir: dir, scheduler: false });
+    t.after(() => app.close());
+    assert.equal((await app.inject('/api/state')).json().revision, store.revision);
+    assert.deepEqual(await readdir(store.notesDir), ['old.md']);
+    assert.ok(!(await readdir(dir)).includes('.restore-pending'));
+  });
+
+  it('keeps writes on either side of a snapshot, even when it fails', async () => {
+    const gate = new DataGate();
+    const log: string[] = [];
+    const first = gate.run(false, async () => { await Promise.resolve(); log.push('before'); });
+    const snapshot = gate.run(true, async () => { log.push('snapshot'); throw new Error('failed'); });
+    const last = gate.run(false, () => log.push('after'));
+    await Promise.all([first, assert.rejects(snapshot, /failed/), last]);
+    assert.deepEqual(log, ['before', 'snapshot', 'after']);
+  });
 
   it('moves a whole setup from one server to another', async () => {
     const [a, b] = [await temp(), await temp()];

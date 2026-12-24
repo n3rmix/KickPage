@@ -221,6 +221,19 @@ async function save(id: string, note: Note, leaving = false): Promise<void> {
 
 export const flushNotes = (leaving = false) => Promise.all([...notes].map(([id, note]) => save(id, note, leaving)));
 
+/** Do not take a snapshot while an edit is still local or a save has failed. */
+export async function prepareSnapshot(): Promise<void> {
+  await flushNotes();
+  await Promise.all([...notes.values()].map((note) => note.saving));
+  if ([...notes.values()].some((note) => note.dirty || note.conflict || note.saving)) {
+    throw new Error('Some notes have unsaved changes. Save them or resolve conflicts before trying again.');
+  }
+}
+
+export function forgetRestoredNotes(): void {
+  notes.clear();
+}
+
 /** Adds an article at the end of a note, after saving what you typed there. False when the note has it already. */
 export async function addArticle(id: string, article: NoteArticle): Promise<boolean> {
   const note = notes.get(id);

@@ -9,7 +9,7 @@ import { parseTasks } from './tasks.ts';
 import type { Task } from './tasks.ts';
 import { ZipError, readZip } from './zip.ts';
 
-export const MAX_BACKUP_BYTES = 25 * 1024 * 1024;
+import { BACKUP_LIMITS, MAX_BACKUP_BYTES } from './backup-limits.ts';
 const MAX_NOTE_CHARS = 200_000; // same limit as saving a note
 const YAML_FILES = ['config.yaml', 'categories.yaml', 'widgets.yaml'] as const;
 
@@ -63,9 +63,10 @@ function cleanSavedData(value: unknown): SavedData {
 }
 
 export function parseBackup(zip: Buffer): ParsedBackup {
+  if (zip.length > MAX_BACKUP_BYTES) throw new HttpError(413, 'Backup exceeds 25 MiB compressed.');
   let entries;
   try {
-    entries = readZip(zip, { maxEntries: 2000, maxFileBytes: 5 * 1024 * 1024, maxTotalBytes: 40 * 1024 * 1024 });
+    entries = readZip(zip, BACKUP_LIMITS);
   } catch (error) {
     if (error instanceof ZipError) throw new HttpError(400, error.message);
     throw error;

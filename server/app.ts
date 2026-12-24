@@ -16,6 +16,8 @@ import { CveService } from './cve.ts';
 import type { CveOptions } from './cve.ts';
 import { HttpError } from './errors.ts';
 import { registerDataRoutes } from './data-routes.ts';
+import { DataGate } from './data-gate.ts';
+import { recoverRestore } from './restore-transaction.ts';
 import { FeedService } from './feeds.ts';
 import { NewsApiService } from './news-api.ts';
 import type { NewsApiOptions } from './news-api.ts';
@@ -83,6 +85,8 @@ const CSP = [
 const escapeAttribute = (value: string) => value.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
 export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
+  await recoverRestore(options.configDir);
+  const gate = new DataGate();
   const store = new ConfigStore(options.configDir);
   await store.init();
 
@@ -109,6 +113,15 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   const news = new NewsApiService(store.stateDir, store.cacheDir, () => store.data.settings.http_timeout_seconds * 1000, options.newsSource);
   const app = Fastify({ bodyLimit: 6 * 1024 * 1024, trustProxy: options.trustProxy ?? false });
   const authed = (request: FastifyRequest) => !auth || auth.valid(readCookie(request.headers.cookie, SESSION_COOKIE));
+
+  app.addHook('onRoute', (route) => {
+    if (!route.url.startsWith('/api/') || route.url === '/api/health' || route.method === 'HEAD') return;
+    const exclusive = route.url === '/api/backup' || route.url === '/api/restore';
+    const handler = route.handler;
+    route.handler = function (request, reply) {
+      return gate.run(exclusive, () => handler.call(this, request, reply));
+    };
+  });
 
   app.addHook('onRequest', async (request) => {
     // Decide by the route the router matched, never by the raw URL: "/%61pi/state" and "http://x/api/state"
@@ -232,7 +245,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   registerTaskRoutes(context);
   registerWeatherRoutes(context);
   registerNewsRoutes(context);
-  registerDataRoutes(app, store, state, readState, savedState, tasks);
+  registerDataRoutes(app, store, state, readState, savedState);
 
   // ---- frontend -----------------------------------------------------------
   if (options.staticDir && existsSync(join(options.staticDir, 'index.html'))) {
@@ -266,7 +279,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   let creditsTimer: NodeJS.Timeout | undefined;
   let briefingTimer: NodeJS.Timeout | undefined;
   if (options.scheduler ?? true) {
-    feeds.startScheduler(async () => {
+    feeds.startScheduler(() => gate.run(false, async () => {
       await store.refresh();
       const { widgets, settings } = store.data;
       return widgets.flatMap((w) =>
@@ -277,7 +290,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
             }))
           : [],
       );
-    });
+    }));
     // Refresh OpenRouter credits on the server every 60 seconds. The widget polls the cache and shows new numbers.
     creditsTimer = setInterval(() => {
       if (!store.data.widgets.some((widget) => widget.type === 'openrouter')) return;

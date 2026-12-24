@@ -20,7 +20,7 @@ import { calendarBody, clearCalendars, loadCalendar } from './widgets/calendar.t
 import { clearTasks, tasksBody } from './widgets/tasks.ts';
 import { clearWeather, loadWeather, weatherBody } from './widgets/weather.ts';
 import { clearNews, loadNews, newsBody } from './widgets/news.ts';
-import { clearNotes, flushNotes, noteColorClass, notesBody, refreshNotes } from './widgets/notes.ts';
+import { clearNotes, flushNotes, noteColorClass, notesBody, prepareSnapshot, refreshNotes } from './widgets/notes.ts';
 import { clearCredits, loadCredits, openrouterBody } from './widgets/openrouter.ts';
 import { clearFeedCache, loadFeeds, markAllRead, paintNewsTicker, rssBody, showNewest } from './widgets/rss.ts';
 import { searchBody } from './widgets/search.ts';
@@ -203,12 +203,30 @@ async function logout(): Promise<void> {
   location.reload();
 }
 
+async function exportBackup(): Promise<void> {
+  try {
+    await prepareSnapshot();
+    const response = await fetch('/api/backup');
+    if (!response.ok) {
+      const body = await response.json().catch(() => ({}));
+      throw new Error(body.error ?? 'Export failed: HTTP ' + response.status);
+    }
+    const link = document.createElement('a');
+    link.download = 'kickpage-backup-' + new Date().toISOString().slice(0, 10) + '.zip';
+    link.href = URL.createObjectURL(await response.blob());
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
+  } catch (error) {
+    toast((error as Error).message);
+  }
+}
+
 function dataMenu(): void {
   openMenu('Data', [
     { label: 'Import bookmarks…', hint: 'From a Chrome, Edge, Firefox or Safari export', action: manage.importBookmarksDialog },
     { label: 'Export bookmarks', hint: 'An HTML file any browser can import', href: '/api/export/bookmarks' },
     { label: 'Export feeds (OPML)', hint: 'For use in other feed readers', href: '/api/export/opml' },
-    { label: 'Export all data', hint: 'Settings, feeds, bookmarks, notes, tasks and read markers as one zip', href: '/api/backup' },
+    { label: 'Export all data', hint: 'Settings, feeds, bookmarks, notes, tasks and read markers as one zip', action: exportBackup },
     { label: 'Import all data…', hint: 'Restore from such a zip; replaces what is here', action: manage.restoreDialog },
     ...(ui.authRequired ? [{ label: 'Log out', action: () => void logout() }] : []),
   ]);

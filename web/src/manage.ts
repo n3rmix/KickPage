@@ -9,6 +9,8 @@ import type { BriefingWidget } from '../../server/briefing.ts';
 import { NEWS_CATEGORIES, NEWS_LANGUAGES } from '../../server/news-options.ts';
 import type { Category, Widget } from '../../server/schema.ts';
 import { keyField, saveNewsKey } from './widgets/news.ts';
+import { prepareSnapshot, forgetRestoredNotes } from './widgets/notes.ts';
+import { MAX_BACKUP_BYTES } from '../../server/backup-limits.ts';
 
 const BACKGROUND_TYPES: Record<string, string> = {
   png: 'image/png',
@@ -148,11 +150,13 @@ export function restoreDialog(): void {
     message:
       'Replaces ALL settings, categories, widgets, feeds, bookmarks, notes, tasks and read markers with the contents of a backup ' +
       '(the zip from Data → Export all data). What is here now is saved first, in the backups folder of your data directory.',
-    fields: [{ name: 'zip', label: 'Backup file (.zip)', type: 'file', accept: '.zip,application/zip', binary: true, maxBytes: 25_000_000, required: true }],
+    fields: [{ name: 'zip', label: 'Backup file (.zip)', type: 'file', accept: '.zip,application/zip', binary: true, maxBytes: MAX_BACKUP_BYTES, required: true }],
     onSubmit: async (_values, files) => {
       const file = files.zip;
       if (!file) throw new Error('Choose a backup file');
+      await prepareSnapshot();
       const result = await api<RestoreResult>('POST', '/api/restore', file.slice(0, file.size, 'application/zip'));
+      forgetRestoredNotes();
       resetCaches(); // notes and read markers changed too, not only the configuration
       setState(result);
       const { summary } = result;

@@ -527,16 +527,33 @@ With Docker, `CONFIG_DIR` is set explicitly, so nothing is copied for you: see [
   [Google calendars](#google-calendar) or the [NewsAPI](#news) key.
 - **Data → Import all data…** takes such a zip and **replaces** everything with it. The zip is checked
   completely first (an invalid file changes nothing), and what is there now is saved as
-  `data/backups/before-restore-<date>.zip` (the newest 5 are kept). Importing that file undoes the import.
+  `data/backups/before-restore-<timestamp>-<uuid>.zip` (the newest 5 are kept after a successful restore).
+  Importing that file undoes the import.
   Use it to move a setup to another server, or to go back to an earlier state.
 - Single items: **Import bookmarks…** merges a browser export into your widgets, and **Export bookmarks** and
   **Export feeds (OPML)** give files other programs can read.
 
-Without the UI, copy the `data` folder (the cache is optional). Stop the app first if you restore:
+KickPage checks each export and safety copy with its ZIP importer. Limits: 25 MiB compressed,
+64 MiB unpacked, 5 MiB per file and 2,000 entries. If the current data cannot be backed up,
+KickPage stops before replacing it. Resolve any unsaved notes first. For larger datasets, use
+the folder backup below instead of importing a ZIP.
+
+Run only one KickPage process per data directory. Avoid external edits during backup or restore.
+KickPage pauses other data requests, stages the replacement under `data/.restore-pending` and
+keeps the original files there until commit. Leave space for both datasets and the safety ZIP.
+If the process stops during replacement, restart it with the same data directory to roll back.
+Do not remove the pending directory. Keep the managed folders on the same filesystem.
+
+For a full folder backup, stop KickPage first. The archive can contain private settings excluded
+from UI exports. Store it privately, outside the data directory. Example with Docker Compose:
 
 ```sh
+docker compose down
 tar czf kickpage-backup.tgz --exclude=data/cache data
-docker compose down && tar xzf kickpage-backup.tgz && docker compose up -d
+docker compose up -d
 ```
+
+To restore that archive, stop KickPage, move the existing `data` directory aside, then run
+`tar xzf kickpage-backup.tgz` from its parent directory. Check the extracted files before restarting.
 
 Deleting a notes widget keeps its `.md` file in `data/notes`.
