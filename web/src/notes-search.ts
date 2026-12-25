@@ -2,6 +2,7 @@ import { api } from './api.ts';
 import { rerender, ui } from './context.ts';
 import { h } from './dom.ts';
 import { flushNotes, revealNote } from './widgets/notes.ts';
+import { selectWorkspace, workspace } from './workspaces.ts';
 
 interface NoteMatch {
   widget_id: string;
@@ -10,7 +11,7 @@ interface NoteMatch {
 }
 
 /** Opens a search dialog that looks through the text of all notes. */
-export function openNotesSearch(): void {
+export function openNotesSearch(initial = ''): void {
   const dialog = h('dialog', { class: 'dialog notes-search', 'aria-label': 'Search notes' });
   const input = h('input', {
     class: 'input',
@@ -28,6 +29,8 @@ export function openNotesSearch(): void {
     const widget = ui.data.widgets.find((w) => w.id === widgetId);
     if (!widget) return;
     dialog.close();
+    const view = workspace();
+    if (view && (!view.widgets.includes(widgetId) || view.folded.includes(widgetId))) selectWorkspace('off');
     revealNote(widget.id); // a minimized note opens so the match is visible
     const category = ui.data.categories.some((c) => c.id === widget.category_id) ? widget.category_id : 'all';
     ui.category = category;
@@ -94,4 +97,5 @@ export function openNotesSearch(): void {
   document.body.append(dialog);
   dialog.showModal();
   input.focus();
+  if (initial) { input.value = initial; void run(); }
 }

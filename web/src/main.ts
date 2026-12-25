@@ -15,6 +15,10 @@ import { packCards } from './packing.ts';
 import { inSidebar, renderSidebar, toggleSidebar } from './sidebar.ts';
 import './styles.css';
 import { bookmarksBody, checkBookmarks } from './widgets/bookmarks.ts';
+import { checkSchedule, resolveWorkspace, workspace, workspaceMenu, workspaceWidgets, editWorkspace } from './workspaces.ts';
+import { commandKey, commandCenter } from './commands.ts';
+import { pulse } from './pulse.ts';
+import './hub.css';
 import { briefingBody, clearBriefings, loadBriefing } from './widgets/briefing.ts';
 import { calendarBody, clearCalendars, loadCalendar } from './widgets/calendar.ts';
 import { clearTasks, prepareTaskSnapshot, tasksBody } from './widgets/tasks.ts';
@@ -34,6 +38,8 @@ let sortable: Sortable | null = null;
 // ---- theme ------------------------------------------------------------------
 let themeFadeTimer: ReturnType<typeof setTimeout> | undefined;
 function applyTheme(settings: Settings): void {
+  const override = workspace()?.theme;
+  if (override) settings = { ...settings, theme: override };
   const element = document.documentElement;
   // Fade colors for a moment when the theme changes (not on the first load).
   if (element.dataset.theme && element.dataset.theme !== settings.theme && !reducedMotion.matches) {
@@ -65,6 +71,10 @@ function applyTheme(settings: Settings): void {
 }
 
 function setTheme(theme: Settings['theme']): void {
+  if (workspace()) {
+    void updateView({ theme });
+    return;
+  }
   const current = ui.data.settings.theme;
   if (current !== 'retro-terminal') localStorage.setItem('kickpage-theme', current);
   ui.data.settings.theme = theme;
@@ -74,7 +84,7 @@ function setTheme(theme: Settings['theme']): void {
 
 const toggleRetro = () =>
   setTheme(
-    ui.data.settings.theme === 'retro-terminal'
+    (workspace()?.theme || ui.data.settings.theme) === 'retro-terminal'
       ? ((localStorage.getItem('kickpage-theme') as Settings['theme'] | null) ?? 'dark')
       : 'retro-terminal',
   );
@@ -109,7 +119,7 @@ function toggleCompact(): void {
 // ---- collapsed widgets --------------------------------------------------------
 // Folded widgets are remembered in this browser, like the minimized notes.
 const COLLAPSED_KEY = 'kickpage-widgets-collapsed';
-const collapsed = new Set<string>(
+let collapsed = new Set<string>(
   (() => {
     try {
       const parsed: unknown = JSON.parse(localStorage.getItem(COLLAPSED_KEY) ?? '[]');
@@ -120,7 +130,16 @@ const collapsed = new Set<string>(
   })(),
 );
 
+const defaultFolds = collapsed;
+function updateView(patch: Partial<NonNullable<ReturnType<typeof workspace>>>) {
+  const workspaces = ui.data.settings.workspaces.map((w) => w.id === workspace()?.id ? { ...w, ...patch } : w);
+  return change('PATCH', '/api/settings', { workspaces }, ui.data.revision);
+}
 function persistCollapsed(): void {
+  if (workspace()) {
+    void updateView({ folded: [...collapsed] });
+    return;
+  }
   try {
     localStorage.setItem(COLLAPSED_KEY, JSON.stringify([...collapsed]));
   } catch {
@@ -134,6 +153,9 @@ function paintCollapsed(id: string): void {
   const element = document.querySelector<HTMLElement>(`[data-id="${id}"]`);
   if (!element) return;
   element.classList.toggle('collapsed', folded);
+  const drawn = cards.get(id);
+  const widget = workspaceWidgets().find((w) => w.id === id);
+  if (drawn && widget) drawn.signature = signatureOf(widget);
   const region = element.querySelector<HTMLElement>('.widget-body');
   region?.setAttribute('aria-hidden', String(folded));
   region?.toggleAttribute('inert', folded);
@@ -243,7 +265,7 @@ function setMenu(open: boolean): void {
 
 /** Everything that is not needed all the time. */
 function moreMenu(): HTMLElement {
-  const { theme } = ui.data.settings;
+  const theme = workspace()?.theme || ui.data.settings.theme;
   const row = (id: string, label: string, run: () => void, props: Record<string, unknown> = {}, key?: string) =>
     h(
       'button',
@@ -295,7 +317,7 @@ document.addEventListener('focusin', (event) => {
 
 function header(): void {
   const { settings, categories } = ui.data;
-  const retro = settings.theme === 'retro-terminal';
+  const retro = (workspace()?.theme || settings.theme) === 'retro-terminal';
   const tab = (id: string, label: string, color?: string) =>
     h(
       'button',
@@ -353,6 +375,10 @@ function header(): void {
       ),
     ),
   );
+  bar.append(h('nav', { class: 'hub-nav', 'aria-label': 'Dashboard tools' },
+    button('Commands', () => commandCenter(exportBackup), { title: 'Command Center (Ctrl or Cmd + K)' }),
+    button(workspace()?.name ?? 'Workspaces', workspaceMenu, { title: 'Smart Workspaces', class: 'hub-switch' }),
+    button('Pulse', () => pulse())));
   const tabs = bar.querySelector<HTMLElement>('.tabs')!;
   tabs.scrollLeft = scrolled;
   const current = tabs.querySelector<HTMLElement>('[aria-current]');
@@ -392,7 +418,7 @@ function toolbar(): void {
           ...(categories.length > 1 ? [button('Delete', () => manage.deleteCategoryDialog(category))] : []),
         ]
       : []),
-    h('span', { class: 'muted ml-auto text-xs' }, 'Drag a title bar to reorder, or drop it on a category tab to move it.'),
+    h('span', { class: 'muted ml-auto text-xs' }, workspace() ? 'Order and width apply to this workspace. Widget content is shared.' : 'Drag a title bar to reorder, or drop it on a category tab to move it.'),
   );
 }
 
@@ -402,17 +428,24 @@ const gridIds = () => gridCards().map((n) => n.dataset.id!);
 
 /** The widgets in the grid. The sidebar shows its own on every tab. */
 function visibleWidgets(): Widget[] {
-  const { widgets, categories } = ui.data;
+  const { categories } = ui.data;
+  const widgets = workspaceWidgets();
   return widgets.filter((w) => !inSidebar(w) && categories.some((c) => c.id === w.category_id) && (ui.category === 'all' || w.category_id === ui.category));
 }
 
+function saveOrder(ids: string[]) {
+  const view = workspace();
+  if (!view) return change('PUT', '/api/layout', { ids });
+  const queue = [...ids];
+  return updateView({ widgets: view.widgets.map((id) => ids.includes(id) ? queue.shift()! : id) });
+}
 function moveWidget(id: string, by: number): void {
-  const ids = ui.data.widgets.some((w) => w.id === id && inSidebar(w)) ? ui.data.widgets.filter(inSidebar).map((w) => w.id) : gridIds();
+  const ids = ui.data.widgets.some((w) => w.id === id && inSidebar(w)) ? workspaceWidgets().filter(inSidebar).map((w) => w.id) : gridIds();
   const from = ids.indexOf(id);
   const to = from + by;
   if (to < 0 || to >= ids.length) return;
   ids.splice(to, 0, ...ids.splice(from, 1));
-  void change('PUT', '/api/layout', { ids }).then(() =>
+  void saveOrder(ids).then(() =>
     document.querySelector<HTMLElement>(`[data-id="${id}"] [data-move="${by}"]`)?.focus(),
   );
 }
@@ -472,7 +505,7 @@ function applyFilter(): void {
     if (hit) shown++;
   }
   let notice = board.querySelector<HTMLElement>('.filter-empty');
-  const inSide = ui.data.widgets.some((w) => inSidebar(w) && w.title.toLowerCase().includes(query)); // always on screen
+  const inSide = workspaceWidgets().some((w) => inSidebar(w) && w.title.toLowerCase().includes(query));
   if (query && cards > 0 && shown === 0 && !inSide) {
     if (!notice) {
       notice = h('p', { class: 'muted empty filter-empty' });
@@ -509,7 +542,12 @@ function card(widget: Widget): HTMLElement {
     tools.push(
       iconButton('up', 'Move earlier', () => moveWidget(widget.id, -1), { 'data-move': '-1' }),
       iconButton('down', 'Move later', () => moveWidget(widget.id, 1), { 'data-move': '1' }),
-      ...(inSidebar(widget) ? [] : [iconButton('width', `Width ${widget.span} of 3, change`, () => void change('PATCH', `/api/widgets/${widget.id}`, { span: (widget.span % 3) + 1 }))]),
+      ...(inSidebar(widget) ? [] : [iconButton('width', `Width ${widget.span} of 3, change`, () => {
+        const span = (widget.span % 3) + 1;
+        const view = workspace();
+        if (view) void updateView({ widths: { ...view.widths, [widget.id]: span } });
+        else void change('PATCH', `/api/widgets/${widget.id}`, { span });
+      })]),
       iconButton('edit', 'Edit', () => manage.editWidgetDialog(widget)),
       iconButton('trash', 'Delete', () => manage.deleteWidgetDialog(widget)),
     );
@@ -568,6 +606,7 @@ function signatureOf(widget: Widget): string {
     categories.filter((c) => c.id === widget.category_id).map((c) => [c.name, c.color]),
     ui.category === 'all' && !inSidebar(widget),
     ui.editing,
+    collapsed.has(widget.id),
     widget.type === 'rss' && [settings.watchlist_rules, settings.cve_details],
     widget.type === 'bookmarks' && settings.show_favicons,
   ]);
@@ -582,7 +621,7 @@ function cardFor(widget: Widget): Drawn {
 /** Redraws a single card in place. */
 function renderWidget(id: string): void {
   const drawn = cards.get(id);
-  const widget = ui.data?.widgets.find((w) => w.id === id);
+  const widget = ui.data && workspaceWidgets().find((w) => w.id === id);
   if (!drawn || !widget) return;
   cards.delete(id);
   if (dragging() || (typing() && drawn.element.contains(document.activeElement))) {
@@ -604,7 +643,7 @@ function grid(): void {
   board.classList.toggle('editing', ui.editing);
   board.classList.toggle('packed', widgets.length > 0);
   const next = widgets.map(cardFor);
-  const side = ui.data.widgets.filter(inSidebar).map(cardFor);
+  const side = workspaceWidgets().filter(inSidebar).map(cardFor);
   cards = new Map([...next, ...side].map((entry) => [entry.element.dataset.id!, entry]));
   renderSidebar(side.map((entry) => entry.element));
   // Leave cards that stay in place alone: moving them would reset their scroll position.
@@ -612,7 +651,9 @@ function grid(): void {
   if (board.childElementCount !== elements.length || elements.some((element, i) => board.children[i] !== element)) board.replaceChildren(...elements);
   if (!widgets.length) {
     packCards([]);
-    board.replaceChildren(h('div', { class: 'empty' }, emptyState('Nothing here yet.', 'Add widget', manage.addWidgetDialog)));
+    board.replaceChildren(h('div', { class: 'empty' }, workspace()
+      ? emptyState('No workspace widgets on this tab.', 'Edit workspace', () => editWorkspace(workspace()))
+      : emptyState('Nothing here yet.', 'Add widget', manage.addWidgetDialog)));
     return;
   }
   packCards(elements);
@@ -634,14 +675,14 @@ function grid(): void {
     onEnd: (event) => {
       document.body.classList.remove('dragging');
       const id = (event.item as HTMLElement).dataset.id!;
-      const target = dropTarget((event as unknown as { originalEvent?: Event }).originalEvent);
+      const target = !workspace() && dropTarget((event as unknown as { originalEvent?: Event }).originalEvent);
       const widget = ui.data.widgets.find((w) => w.id === id);
       if (target && widget && target !== widget.category_id) {
         void change('PATCH', `/api/widgets/${id}`, { category_id: target });
       } else if (target) {
         rerender();
       } else if (gridIds().join() !== before) {
-        void change('PUT', '/api/layout', { ids: gridIds() });
+        void saveOrder(gridIds());
       } else if (deferred) {
         render();
       }
@@ -655,7 +696,6 @@ const dragging = () => document.body.matches('.dragging, .sorting-tasks');
 const typing = () => document.activeElement?.matches('#grid input, #grid textarea, .filter-input') ?? false;
 
 function render(): void {
-  applyTheme(ui.data.settings);
   const banner = $('banner');
   banner.hidden = !ui.data.config_error;
   banner.textContent = ui.data.config_error
@@ -667,6 +707,9 @@ function render(): void {
     return;
   }
   deferred = false;
+  resolveWorkspace();
+  collapsed = workspace() ? new Set(workspace()!.folded) : defaultFolds;
+  applyTheme(ui.data.settings);
   header();
   paintNewsTicker();
   toolbar();
@@ -685,6 +728,7 @@ async function checkForChanges(): Promise<void> {
 
 document.addEventListener('keydown', (event) => {
   const target = event.target as HTMLElement;
+  if (ui.data && !document.querySelector('dialog[open]') && commandKey(event, exportBackup)) return;
   if (event.key === 'Escape' && menuOpen) {
     setMenu(false);
     document.getElementById('more-toggle')?.focus();
@@ -720,6 +764,7 @@ window.addEventListener('focus', () => {
 document.addEventListener('visibilitychange', () => {
   // Hiding is the last moment that is sure to be noticed on phones, so save now.
   if (document.hidden) return void flushNotes();
+  void checkSchedule();
   void checkForChanges();
   refreshNotes();
   refreshFeeds();
@@ -752,7 +797,7 @@ new ResizeObserver(() => {
 applyCompact();
 // System theme can switch between light and dark while the page is open.
 matchMedia('(prefers-color-scheme: light)').addEventListener('change', () => {
-  if (ui.data?.settings.theme === 'system') applyTheme(ui.data.settings);
+  if (ui.data && (workspace()?.theme || ui.data.settings.theme) === 'system') applyTheme(ui.data.settings);
 });
 onRender(render);
 onRenderWidget(renderWidget);
@@ -788,6 +833,7 @@ async function start(): Promise<void> {
     const initial = await api('GET', '/api/state');
     ui.category = location.hash.slice(1) || initial.settings.default_category;
     setState(initial);
+    void checkSchedule();
   } catch (error) {
     if (ui.data) { toast((error as Error).message); return; }
     banner.hidden = false;
@@ -800,4 +846,5 @@ async function start(): Promise<void> {
   }
 }
 window.addEventListener('online', () => { if (!ui.data && retryTimer) void start(); });
+setInterval(() => void checkSchedule(), 30_000);
 void start();

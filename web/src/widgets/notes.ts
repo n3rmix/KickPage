@@ -363,6 +363,11 @@ async function load(id: string, note: Note, force = false): Promise<void> {
 }
 
 /** Picks up changes made on other devices, for the notes on screen. */
+export function refreshCapturedNote(id: string): void {
+  const note = notes.get(id);
+  if (note && !note.editing) void load(id, note, true);
+}
+
 export function refreshNotes(): void {
   for (const [id, note] of notes) if (document.querySelector(`[data-id="${id}"]`)) void load(id, note);
 }

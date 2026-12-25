@@ -178,6 +178,9 @@ describe('status widget config and API', () => {
     const created = (await call('POST', '/api/widgets', { type: 'status', title: 'S', category_id: 'home', settings: { checks: [{ name: 'local', type: 'tcp', host: '127.0.0.1', port }] } })).json();
     const report = (await call('GET', `/api/widgets/${created.created}/status`)).json();
     assert.equal(report.checks[0].ok, true);
+    const pulse = (await call('GET', '/api/pulse')).json();
+    assert.equal(pulse.services[0].name, 'local');
+    assert.equal(pulse.services[0].checked, report.checked_at);
     assert.equal(report.interval_seconds, 60);
 
     const notStatus = (await call('GET', '/api/widgets/missing/status')).statusCode;

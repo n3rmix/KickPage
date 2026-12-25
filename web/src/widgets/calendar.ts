@@ -21,6 +21,13 @@ const cache = new Map<string, Cached<Report>>();
 
 /** Clears the cached answers, so the next render asks the server again. */
 export const clearCalendars = () => cache.clear();
+export function workspaceEvents() {
+  return ui.data.widgets.flatMap((w) => {
+    if (w.type !== 'calendar') return [];
+    const entry = cache.get(w.id);
+    return entry?.key === JSON.stringify(w.settings) && !entry.failure ? entry.data?.events ?? [] : [];
+  });
+}
 
 function calendarForm(widget: CalendarWidget, current?: Calendar): void {
   const revision = ui.data.revision;

@@ -13,6 +13,8 @@ export interface CheckResult {
   detail: string;
   /** When it last changed between up and down. */
   since: string;
+  /** Most recent observed outage start, retained after recovery until restart. */
+  last_outage?: string;
   /** The last results, oldest first (at most HISTORY_LENGTH). */
   history: boolean[];
   /** Share of the recorded results that were up, in percent. */
@@ -112,12 +114,18 @@ export class StatusService {
   #last = new Map<string, { settings: string; report: StatusReport; at: number }>();
   #running = new Map<string, Promise<StatusReport>>();
   /** Last known state per check, to report how long it has been up or down. */
-  #states = new Map<string, { ok: boolean; since: string }>();
+  #states = new Map<string, { ok: boolean; since: string; last_outage?: string }>();
   /** Recent results per check, oldest first. Kept in memory, so it starts empty on each run. */
   #history = new Map<string, boolean[]>();
 
   constructor(isAllowed: (ip: string) => boolean) {
     this.#isAllowed = isAllowed;
+  }
+
+  /** Pulse summarizes existing observations without starting additional checks. */
+  latest(id: string, settings: unknown) {
+    const last = this.#last.get(id);
+    return last?.settings === JSON.stringify(settings) ? last.report : undefined;
   }
 
   async get(widgetId: string, settings: { interval_seconds: number; checks: Check[] }, force = false): Promise<StatusReport> {
@@ -173,7 +181,8 @@ export class StatusService {
     const key = stateKey(widgetId, index, check);
     const now = new Date().toISOString();
     const before = this.#states.get(key);
-    const state = before && before.ok === outcome.ok ? before : { ok: outcome.ok, since: now };
+    const state = before && before.ok === outcome.ok ? before :
+      { ok: outcome.ok, since: now, last_outage: outcome.ok ? before?.last_outage : now };
     this.#states.set(key, state);
     const history = this.#history.get(key) ?? [];
     history.push(outcome.ok);
@@ -186,6 +195,7 @@ export class StatusService {
       target,
       ...outcome,
       since: state.since,
+      last_outage: state.last_outage,
       history: [...history],
       uptime_percent: Math.round((up / history.length) * 100),
     };

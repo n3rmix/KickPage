@@ -16,6 +16,7 @@ import { CveService } from './cve.ts';
 import type { CveOptions } from './cve.ts';
 import { HttpError } from './errors.ts';
 import { registerDataRoutes } from './data-routes.ts';
+import { registerPulse } from './pulse.ts';
 import { DataGate } from './data-gate.ts';
 import { recoverRestore } from './restore-transaction.ts';
 import { FeedService } from './feeds.ts';
@@ -235,6 +236,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     liveWidgets: () => store.data.widgets.map((w) => w.id),
   };
   registerBackgroundRoutes(context);
+  registerPulse(context);
   registerCategoryRoutes(context);
   registerWidgetRoutes(context);
   registerFeedRoutes(context);

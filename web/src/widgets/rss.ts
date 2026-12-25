@@ -1,5 +1,6 @@
 import type { Feed, Rule, Widget } from '../../../server/schema.ts';
 import { api } from '../api.ts';
+import { workspaceWidgets } from '../workspaces.ts';
 import { addToNoteDialog } from '../article-note.ts';
 import { addToTasksDialog } from '../article-task.ts';
 import { change, setState, ui, undoable } from '../context.ts';
@@ -414,7 +415,7 @@ export function paintNewsTicker(): void {
   const bar = document.getElementById('ticker');
   if (!bar || !ui.data) return;
   const items: Item[] = [];
-  for (const widget of ui.data.widgets) {
+  for (const widget of workspaceWidgets()) {
     if (widget.type !== 'rss') continue;
     if (ui.category !== 'all' && widget.category_id !== ui.category) continue;
     for (const item of cache.get(widget.id)?.data?.items ?? []) {

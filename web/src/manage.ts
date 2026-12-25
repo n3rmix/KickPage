@@ -73,13 +73,13 @@ interface ImportResult extends AppState {
   failed: { url: string; error: string }[];
 }
 
-export function addFeedDialog(widgetId = ''): void {
+export function addFeedDialog(widgetId = '', url = ''): void {
   const targets = ui.data.widgets.filter((w) => w.type === 'rss').map((w): [string, string] => [w.id, w.title]);
   openForm({
     title: 'Add RSS feed',
     submitLabel: 'Add',
     fields: [
-      { name: 'urls', label: 'Feed URL(s)', type: 'textarea', placeholder: 'https://example.com/feed.xml', hint: 'One per line.' },
+      { name: 'urls', label: 'Feed URL(s)', type: 'textarea', value: url, placeholder: 'https://example.com/feed.xml', hint: 'One per line.' },
       { name: 'opml', label: 'Or import an OPML file', type: 'file', accept: '.opml,.xml,text/xml' },
       { name: 'name', label: 'Custom title (single feed)', hint: 'Empty uses the title from the feed.' },
       { name: 'widget_id', label: 'Add to widget', type: 'select', value: widgetId, options: [['', 'New widget…'], ...targets] },

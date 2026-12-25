@@ -1,5 +1,6 @@
 import type { Check, Widget } from '../../../server/schema.ts';
 import { api } from '../api.ts';
+import { workspaceWidgets } from '../workspaces.ts';
 import { setState, ui, undoable } from '../context.ts';
 import { openForm } from '../dialogs.ts';
 import { button, emptyState, h, relativeTime, toast } from '../dom.ts';
@@ -210,7 +211,7 @@ export function paintStatusStrip(): void {
   let total = 0;
   const down: string[] = [];
   let target: StatusWidget | null = null;
-  for (const widget of ui.data?.widgets ?? []) {
+  for (const widget of ui.data ? workspaceWidgets() : []) {
     if (widget.type !== 'status') continue;
     const checks = cache.get(widget.id)?.data?.checks ?? [];
     if (checks.length > 0) target ??= widget;

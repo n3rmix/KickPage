@@ -6,6 +6,62 @@ control (see [Your data](#your-data)). [Unsaved note drafts](#note-drafts-and-co
 
 Stack: Node (Fastify, TypeScript run directly by Node), vanilla TypeScript + Tailwind built with Vite.
 
+## Command Center
+
+Choose **Commands** or press Ctrl+K (Cmd+K on Mac). In a note editor the same shortcut still inserts a Markdown link.
+Type part of an action name, then use the arrow keys and Enter. Pin frequently used actions or choose **Keys** to assign Alt+Shift plus a letter.
+
+| Input | Result |
+| --- | --- |
+| `> add bookmark`, `> backup`, `> Work` | Open a form, export a full ZIP or select a workspace by name |
+| `! Call customer tomorrow` | Review a task before saving. End the text with today, tomorrow or YYYY-MM-DD. |
+| `# meeting notes` | Search note contents |
+| `@ ransomware` | Search cached reports, including watchlist labels and CVE IDs |
+| `/status` | Show failures in the latest service readings |
+| `?` | Show commands and examples |
+
+Paste a URL to bookmark it or subscribe to a feed. Paste a paragraph to create a note, or enter a CVE ID to find local coverage or explicitly open its NVD record.
+
+## Smart Workspaces
+
+Select **Workspaces**, then **New workspace**. Pick the visible widgets, their order, initial folds and an optional theme.
+Drag cards to reorder them or change their width in edit mode. Order, width, folds and theme belong to the active workspace.
+Widget contents are shared. Editing or deleting a widget changes it everywhere. Add newly created widgets to existing workspaces through **Edit**.
+
+Choose **Automatic** to use the first matching schedule, or **All widgets** to pause switching.
+Days and times use the browser's local clock. Equal start and end times mean all day. An overnight window belongs to its start day.
+An optional event filter requires an active calendar event whose title contains that text, ignoring case. KickPage checks schedules every 30 seconds while visible and can read configured calendars even when their widgets are hidden.
+If nothing matches, KickPage shows the ordinary dashboard.
+
+Example in `config.yaml` (replace the widget IDs with yours):
+
+```yaml
+workspaces:
+  - id: morning
+    name: Morning briefing
+    widgets: [briefing, calendar, tasks, weather]
+    theme: paper
+    automatic: true
+    days: [1, 2, 3, 4, 5]  # Sunday is 0
+    start: "06:00"
+    end: "09:00"
+```
+
+## Pulse
+
+Open **Pulse** to compare the current dashboard with your last review. The first visit shows the current snapshot.
+Only **Mark reviewed** advances the comparison. Closing Pulse or searching articles does not change the baseline or RSS read markers.
+
+Pulse uses up to 1,000 recent cached RSS reports across workspaces. It applies watchlist and hide rules, groups related coverage and ranks watchlist matches first, then CVE mentions and distinct feeds.
+An updated story has a previously seen report and a new or changed report. Expand the timeline for original links. Multiple feeds do not prove independent reporting.
+CVE counts refer to identifiers in coverage, not changes to vulnerability scores.
+
+Pulse also shows due and overdue tasks, observed service failures and recoveries. It reads the latest service observations, not a continuous uptime log.
+The latest interruption per check is held in server memory until restart. Coverage notes flag missing readings or feed errors.
+Pulse needs no AI provider and does not initiate feed refreshes or service checks.
+
+Workspace definitions travel with the full ZIP backup. The workspace selection, command pins, shortcut assignments, recent action IDs and Pulse comparison stay in browser storage and are not restored from the ZIP.
+
 ## Requirements (Ubuntu)
 
 For Ubuntu 22.04, 24.04 and 26.04. Pick **one** of the two setups.

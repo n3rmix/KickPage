@@ -217,6 +217,21 @@ describe('export and import everything', () => {
   const send = (app: Awaited<ReturnType<typeof buildApp>>, body: Buffer, headers: Record<string, string> = {}) =>
     app.inject({ method: 'POST', url: '/api/restore', payload: body, headers: { 'x-kickpage': '1', 'content-type': 'application/zip', ...headers } });
 
+  it('round trips workspace settings through a full restore', async (t) => {
+    const dir = await temp();
+    const app = await buildApp({ configDir: dir, scheduler: false });
+    t.after(async () => { await app.close(); await rm(dir, { recursive: true }); });
+    const patch = (workspaces: object[]) => app.inject({ method: 'PATCH', url: '/api/settings',
+      headers: { 'x-kickpage': '1' }, payload: { workspaces } });
+    const saved = await patch([{ id: 'work', name: 'Work', widgets: ['tasks'], theme: 'paper', automatic: true }]);
+    assert.equal(saved.statusCode, 200);
+    const zip = await app.inject('/api/backup');
+    await patch([]);
+    const result = await send(app, zip.rawPayload);
+    assert.equal(result.statusCode, 200, result.body);
+    assert.deepEqual((await app.inject('/api/state')).json().settings.workspaces, saved.json().settings.workspaces);
+  });
+
   it('round trips 215 large notes above the old 40 MiB ceiling', async (t) => {
     const dir = await temp();
     const app = await buildApp({ configDir: dir, scheduler: false });

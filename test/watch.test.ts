@@ -129,6 +129,12 @@ describe('feed API with rules and read tracking', () => {
     assert.deepEqual(body.items.map((i: { matches: string[] }) => i.matches), [['CVE'], [], ['CVE']]);
     assert.equal(body.hidden, 1);
     assert.equal(body.unread, 3);
+    const pulse = (await call('GET', '/api/pulse')).body;
+    assert.equal(pulse.stories.flat().length, 3);
+    assert.deepEqual(pulse.stories[0][0].matches, ['CVE']);
+    assert.deepEqual(pulse.stories[0][0].cves, ['CVE-2025-2222']);
+    assert.equal(pulse.stories[0][0].link, 'https://example.com/4');
+    assert.ok(!JSON.stringify(pulse).includes(feedUrl));
   });
 
   it('keeps feeds when only rules are patched, and rules when only feeds are', async () => {

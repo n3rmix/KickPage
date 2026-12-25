@@ -35,6 +35,82 @@ const test = base.extend<{ site: { url: string; tasks: string; note: string; rej
 });
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
+test('Command Center captures a dated task and preserves the note link shortcut', async ({ page, site }) => {
+  await page.goto(site.url);
+  await expect(button(page, 'Commands')).toBeVisible();
+  await page.keyboard.press('Control+k');
+  const command = page.getByRole('textbox', { name: 'Command', exact: true });
+  await command.fill('! Call customer today');
+  await command.press('Enter');
+  await expect(page.locator('input[name=title]')).toHaveValue('Call customer');
+  await button(page, 'Save').click();
+  await expect(page.locator('.task-title').getByText('Call customer')).toBeVisible();
+  await button(page, 'Write').click();
+  await page.locator('.note-editor').press('Control+k');
+  await expect(command).not.toBeVisible();
+  await expect(page.locator('.note-editor')).toHaveValue(/\[/);
+});
+
+test('workspace visibility, theme and manual selection persist without changing the dashboard', async ({ page, site }) => {
+  await page.setViewportSize({ width: 360, height: 760 });
+  await page.goto(site.url);
+  await button(page, 'Workspaces').click();
+  await button(page, 'New workspace').click();
+  await page.getByLabel('Workspace name').fill('Focus');
+  await page.locator('dialog select').selectOption('paper');
+  await page.locator('.workspace-list .hub-grow').filter({ hasText: 'tasks' }).locator('input').uncheck();
+  await button(page, 'Save workspace').click();
+  await expect(button(page, 'Focus')).toBeVisible();
+  await page.reload();
+  await expect(button(page, 'Focus')).toBeVisible();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'paper');
+  await expect(page.getByLabel('New task')).toHaveCount(0);
+  await button(page, 'Commands').click();
+  await page.getByRole('textbox', { name: 'Command' }).fill('> all widgets');
+  await page.keyboard.press('Enter');
+  await expect(page.getByLabel('New task')).toBeVisible();
+  await expect(page.locator('html')).not.toHaveAttribute('data-theme', 'paper');
+});
+
+test('pinned actions and assigned shortcuts persist, and capture keeps paragraph breaks', async ({ page, site }) => {
+  await page.goto(site.url);
+  await button(page, 'Commands').click();
+  await button(page, 'Pin New note').click();
+  page.once('dialog', (dialog) => dialog.accept('P'));
+  await button(page, 'Shortcut for Pulse').click();
+  await page.reload();
+  await expect(button(page, 'Commands')).toBeVisible();
+  await page.keyboard.press('Alt+Shift+p');
+  await expect(button(page, 'Mark reviewed')).toBeVisible();
+  await button(page, 'Close').click();
+  await button(page, 'Commands').click();
+  await expect(button(page, 'Unpin New note')).toBeVisible();
+  const input = page.getByRole('textbox', { name: 'Command' });
+  await input.evaluate((element) => {
+    const clipboardData = new DataTransfer();
+    clipboardData.setData('text/plain', 'First line\nSecond line');
+    element.dispatchEvent(new ClipboardEvent('paste', { clipboardData, cancelable: true }));
+  });
+  await input.press('Enter');
+  await expect(page.locator('textarea[name=content]')).toHaveValue('First line\nSecond line');
+  await expect(button(page, 'Save')).toBeEnabled();
+  await expect(page.locator('#grid')).not.toContainText('Second line');
+  await button(page, 'Save').click();
+  await expect(page.locator('#grid')).toContainText('Second line');
+});
+
+test('Pulse saves a review only on acknowledgement', async ({ page, site }) => {
+  await page.goto(site.url);
+  await button(page, 'Pulse').click();
+  await expect(page.getByText(/First review/)).toBeVisible();
+  await button(page, 'Close').click();
+  await button(page, 'Pulse').click();
+  await expect(page.getByText(/First review/)).toBeVisible();
+  await button(page, 'Mark reviewed').click();
+  await page.reload();
+  await button(page, 'Pulse').click();
+  await expect(page.getByText(/Since your review/)).toBeVisible();
+});
 async function settings(page: Page) {
   if (!(await page.locator('#toolbar button').count())) await page.locator('#header').getByText('Settings').click();
   await page.locator('#toolbar').getByText('Settings').click();

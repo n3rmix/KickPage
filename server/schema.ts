@@ -55,7 +55,24 @@ export const ruleSchema = z
     if (problem) context.addIssue({ code: 'custom', path: ['match'], message: problem });
   });
 
+const clock = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
+const workspace = z.strictObject({
+  id: id.refine((s) => !['off', 'auto'].includes(s)), name: z.string().trim().min(1).max(60),
+  widgets: z.array(id).min(1).max(300).refine((ids) => new Set(ids).size === ids.length, 'Duplicate widget'),
+  folded: z.array(id).max(300).default([]),
+  widths: z.record(id, z.number().int().min(1).max(3)).default({}),
+  theme: z.union([z.enum(THEMES), z.literal('')]).default(''),
+  automatic: z.boolean().default(false),
+  days: z.array(z.number().int().min(0).max(6)).min(1).max(7).default([1,2,3,4,5,6,0]),
+  start: clock.default('00:00'), end: clock.default('00:00'),
+  event: z.string().trim().max(100).default(''),
+});
+export type Workspace = z.infer<typeof workspace>;
+
 export const settingsSchema = z.strictObject({
+  workspaces: z.array(workspace).max(30).refine((list) =>
+    new Set(list.map((w) => w.id)).size === list.length &&
+    new Set(list.map((w) => w.name.toLowerCase())).size === list.length, 'Workspace names and IDs must be unique').default([]),
   title: z.string().trim().min(1).max(80).default('KickPage'),
   theme: z.enum(THEMES).default('dark'),
   terminal_accent: z.enum(ACCENTS).default('green'),

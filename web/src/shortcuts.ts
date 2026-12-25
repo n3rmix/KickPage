@@ -1,6 +1,7 @@
 import { button, h } from './dom.ts';
 
 const SHORTCUTS: [keys: string, what: string][] = [
+  ['Ctrl+K / Cmd+K', 'Command Center outside a note editor'],
   ['/', 'Focus the first search box'],
   ['f', 'Focus the filter for widgets and bookmarks'],
   ['e', 'Turn edit mode on or off'],

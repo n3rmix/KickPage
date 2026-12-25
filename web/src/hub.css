@@ -1,0 +1,37 @@
+.hub-nav, .hub-actions, .hub-row, .hub-days, .hub-heading {
+  display: flex; align-items: center; gap: .5rem;
+}
+.hub-nav { max-width: 1500px; margin: auto; padding: 0 1rem .5rem; }
+.hub-switch { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.hub-nav .btn:last-child { color: var(--accent); }
+.dialog.hub-dialog { width: min(40rem, calc(100vw - 1rem)); max-height: 88dvh; overflow: auto; }
+.hub-heading { justify-content: space-between; margin-bottom: 1rem; }
+.hub-dialog h3 { font-weight: 650; margin-top: .5rem; }
+.hub-stack:not([hidden]), .pulse-story { display: grid; gap: .8rem; grid-template-columns: minmax(0,1fr); }
+.hub-pair, .pulse-metrics { display: grid; gap: .65rem; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.hub-days, .hub-actions { flex-wrap: wrap; justify-content: space-between; }
+.hub-dialog input[type=checkbox] { accent-color: var(--accent); margin-right: .25rem; }
+.hub-row { border-bottom: 1px solid var(--border); padding: .35rem 0; font-size: .9rem; }
+.hub-choice, .hub-grow { flex: 1; min-width: 0; overflow-wrap: anywhere; text-align: left; cursor: pointer; }
+.hub-choice { padding: .5rem; }
+.hub-choice small { display: block; color: var(--muted); }
+.hub-choice[aria-pressed=true], .hub-row.selected .hub-choice, .hub-choice:hover {
+  background: var(--surface-2); color: var(--accent); border-radius: var(--radius);
+}
+.command-results { max-height: 48dvh; overflow: auto; }
+.pulse-metrics { grid-template-columns: repeat(4,minmax(0,1fr)); font-size: .78rem; color: var(--muted); }
+.pulse-metrics div { background: var(--surface-2); border-radius: var(--radius); padding: .6rem; }
+.pulse-metrics strong { display: block; font-size: 1.4rem; color: var(--text); }
+.pulse-story { border-top: 1px solid var(--border); padding-top: .8rem; gap: .35rem; overflow-wrap: anywhere; }
+.pulse-story small, .pulse-story a:hover { color: var(--accent); }
+.pulse-story p, .pulse-story details { color: var(--muted); font-size: .9rem; }
+.pulse-story details a { text-decoration: underline; }
+.hub-dialog summary { cursor: pointer; }
+@media (max-width: 540px) {
+  .dialog.hub-dialog { padding: .8rem; }
+  .hub-pair { grid-template-columns: minmax(0,1fr); }
+  .pulse-metrics { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .hub-nav { padding-inline: .5rem; }
+  .hub-row { gap: .25rem; }
+  .hub-nav .btn, .hub-row .btn { padding-inline: .5rem; }
+}
