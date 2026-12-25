@@ -7,6 +7,8 @@ import { rerenderWidget } from '../context.ts';
 import { button, h, toast } from '../dom.ts';
 import { applyEdit, continueList, countTasks, insertLink, toggleCode, toggleLines, toggleTask, toggleWrap } from './format.ts';
 import type { Edit } from './format.ts';
+import { dropDraft, findDrafts, keepDraft } from './note-drafts.ts';
+import type { Draft } from './note-drafts.ts';
 
 interface Note {
   content: string;
@@ -18,6 +20,9 @@ interface Note {
   at: number;
   /** The server has a different text. Saving waits until you choose one. */
   conflict: boolean;
+  drafts?: Draft[];
+  localError?: boolean;
+  failure?: string;
   saving?: Promise<void>;
   timer?: ReturnType<typeof setTimeout>;
 }
@@ -190,32 +195,49 @@ export function clearNotes(): void {
   for (const note of notes.values()) note.at = 0;
 }
 
-/** Saves a changed note. `leaving` is for the moment the page closes, when nothing can be awaited. */
+function localFailure(id: string, note: Note): void {
+  note.localError = true;
+  paintConflict(id, note);
+}
+
+function remember(id: string, note: Note): void {
+  note.dirty = true;
+  if (note.version !== undefined) void keepDraft(id, note.content, note.version).catch(() => localFailure(id, note));
+  paintConflict(id, note);
+}
+
+/** Never issue an unversioned final write. The local draft survives an interrupted request. */
 async function save(id: string, note: Note, leaving = false): Promise<void> {
   clearTimeout(note.timer);
-  if (!note.dirty || note.conflict) return;
-  if (note.saving && !leaving) {
+  if (!note.dirty || note.conflict || note.version === undefined) return;
+  if (note.saving) {
     await note.saving; // one at a time, so that every save knows the version it replaces
-    return save(id, note);
+    return save(id, note, leaving);
   }
   note.dirty = false;
-  // While another save is on its way its version is not known yet, so send this last one without.
-  const version = note.saving ? undefined : note.version;
-  const run = api<{ version: string }>('PUT', `/api/notes/${id}`, { content: note.content, version }, undefined, leaving)
-    .then((saved) => void (note.version = saved.version))
+  note.failure = undefined;
+  const { content, version } = note;
+  const run = api<{ version: string }>('PUT', `/api/notes/${id}`, { content, version }, undefined, leaving)
+    .then((saved) => {
+      note.version = saved.version;
+      if (note.dirty) remember(id, note);
+      else void dropDraft(id).catch(() => localFailure(id, note));
+    })
     .catch((error: Error) => {
       note.dirty = true;
       if (error instanceof ApiError && error.status === 409) {
         note.conflict = true;
         paintConflict(id, note);
       } else {
-        toast(`Note not saved: ${error.message}`);
+        note.failure = error.message;
       }
     })
     .finally(() => {
       if (note.saving === run) note.saving = undefined;
+      paintConflict(id, note);
     });
   note.saving = run;
+  paintConflict(id, note);
   await run;
 }
 
@@ -253,8 +275,35 @@ export async function addArticle(id: string, article: NoteArticle): Promise<bool
 
 /** Asks which text to keep. Updated in place, so it never interrupts typing. */
 function conflictSlot(id: string, note: Note): HTMLElement {
-  const slot = h('div', { class: 'note-conflict', role: 'alert' });
-  if (!note.conflict) return slot;
+  const slot = h('div', { class: 'note-conflict', role: 'status' });
+  if (note.localError) slot.append(h('p', { class: 'badge-error' }, 'Local draft storage unavailable. Keep this tab open until saved.'));
+  if (!note.conflict) {
+    if (note.failure) slot.append(h('p', { class: 'badge-error' }, 'Not saved: ' + note.failure, button('Retry save', () => void save(id, note))));
+    else if (note.editing || note.dirty || note.saving) slot.append(h('small', { class: 'muted' }, note.dirty ? 'Unsaved changes' : note.saving ? 'Saving…' : 'Saved'));
+    if (!note.dirty && !note.saving) for (const draft of note.drafts ?? []) {
+      const discard = async () => {
+        await dropDraft(id, draft);
+        note.drafts = note.drafts?.filter((entry) => entry !== draft);
+        paintConflict(id, note);
+      };
+      slot.append(h('details', {}, h('summary', {}, 'Unsaved draft · ' + new Date(draft.at).toLocaleString()),
+        h('pre', { class: 'whitespace-pre-wrap break-words' }, draft.content),
+        button('Recover draft', async () => {
+          note.content = draft.content;
+          note.conflict = draft.version !== note.version;
+          note.editing = true;
+          note.dirty = true;
+          rerenderWidget(id);
+          try {
+            await keepDraft(id, draft.content, draft.version);
+            await discard();
+          } catch { localFailure(id, note); }
+        }),
+        button('Discard draft', () => void discard().catch(() => localFailure(id, note))),
+      ));
+    }
+    return slot;
+  }
   slot.append(
     h(
       'div',
@@ -263,18 +312,24 @@ function conflictSlot(id: string, note: Note): HTMLElement {
       h(
         'div',
         { class: 'mt-1 flex flex-wrap gap-2' },
-        button('Keep my text', () => {
-          note.conflict = false;
-          note.version = undefined; // replaces whatever is there
-          paintConflict(id, note);
-          void save(id, note);
+        button('Keep my text', async () => {
+          try {
+            const latest = await api<{ version: string }>('GET', '/api/notes/' + id);
+            if (!note.conflict || !confirm('Replace the current server note with your text?')) return;
+            note.conflict = false;
+            note.version = latest.version;
+            await save(id, note);
+          } catch (error) { toast((error as Error).message); }
         }),
         button('Load the other text', async () => {
-          note.conflict = false;
-          note.dirty = false;
-          paintConflict(id, note);
-          await load(id, note, true);
-          rerenderWidget(id);
+          const before = note.content;
+          try {
+            const latest = await api<{ content: string; version: string }>('GET', '/api/notes/' + id);
+            if (!note.conflict || before !== note.content || !confirm('Discard your unsaved text and load the server note?')) return;
+            Object.assign(note, latest, { dirty: false, conflict: false, failure: undefined });
+            void dropDraft(id).catch(() => localFailure(id, note));
+            rerenderWidget(id);
+          } catch (error) { toast((error as Error).message); }
         }),
       ),
     ),
@@ -292,6 +347,11 @@ async function load(id: string, note: Note, force = false): Promise<void> {
   const before = note.version;
   try {
     const { content, version } = await api<{ content: string; version: string }>('GET', `/api/notes/${id}`);
+    if (!note.loaded) {
+      const drafts = await findDrafts(id).catch(() => { localFailure(id, note); return []; });
+      note.drafts = drafts.filter((draft) => draft.content !== content);
+      for (const draft of drafts) if (draft.content === content) void dropDraft(id, draft).catch(() => localFailure(id, note));
+    }
     // Typing or a save in the meantime makes this answer out of date.
     if (note.dirty || note.saving || note.version !== before || (note.editing && !force)) return;
     const changed = !note.loaded || content !== note.content;
@@ -325,7 +385,7 @@ export function notesBody(widget: Extract<Widget, { type: 'notes' }>): HTMLEleme
       onkeydown: onEditorKey,
       oninput: (event: Event) => {
         current.content = (event.target as HTMLTextAreaElement).value;
-        current.dirty = true;
+        remember(id, current);
         clearTimeout(current.timer);
         current.timer = setTimeout(() => void save(id, current), 700);
       },
@@ -373,7 +433,7 @@ export function notesBody(widget: Extract<Widget, { type: 'notes' }>): HTMLEleme
         const next = toggleTask(current.content, n);
         if (next === null) return;
         current.content = next; // the box already shows the new state, so no redraw is needed
-        current.dirty = true;
+        remember(id, current);
         void save(id, current);
       });
     });

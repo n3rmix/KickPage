@@ -10,6 +10,7 @@ import { NEWS_CATEGORIES, NEWS_LANGUAGES } from '../../server/news-options.ts';
 import type { Category, Widget } from '../../server/schema.ts';
 import { keyField, saveNewsKey } from './widgets/news.ts';
 import { prepareSnapshot, forgetRestoredNotes } from './widgets/notes.ts';
+import { prepareTaskSnapshot } from './widgets/tasks.ts';
 import { MAX_BACKUP_BYTES } from '../../server/backup-limits.ts';
 
 const BACKGROUND_TYPES: Record<string, string> = {
@@ -154,7 +155,7 @@ export function restoreDialog(): void {
     onSubmit: async (_values, files) => {
       const file = files.zip;
       if (!file) throw new Error('Choose a backup file');
-      await prepareSnapshot();
+      await Promise.all([prepareSnapshot(), prepareTaskSnapshot()]);
       const result = await api<RestoreResult>('POST', '/api/restore', file.slice(0, file.size, 'application/zip'));
       forgetRestoredNotes();
       resetCaches(); // notes and read markers changed too, not only the configuration
@@ -511,7 +512,7 @@ export function settingsDialog(options: { onReload: () => void; onData: () => vo
         prepared.push([url, blob]);
       }
 
-      let next = await api<AppState>('PATCH', '/api/settings', {
+      const settings = {
         ...values,
         scanlines: v.scanlines === 'true',
         show_favicons: v.show_favicons === 'true',
@@ -521,13 +522,22 @@ export function settingsDialog(options: { onReload: () => void; onData: () => vo
         card_opacity: Number(v.card_opacity),
         rss_refresh_minutes: Number(v.rss_refresh_minutes),
         http_timeout_seconds: Number(v.http_timeout_seconds),
-      }, revision);
-      for (const [url, blob] of prepared) next = await api<AppState>('POST', url, blob);
-      if (v.remove_background === 'true' && s.background_image && !files.background) next = await api<AppState>('DELETE', '/api/background');
-      if (v.remove_background_light === 'true' && s.background_image_light && !files.background_light) {
-        next = await api<AppState>('DELETE', '/api/background/light');
+      };
+      const images: Record<string, string | null> = {};
+      if (v.remove_background === 'true') images.background_image = null;
+      if (v.remove_background_light === 'true') images.background_image_light = null;
+      for (const [url, blob] of prepared) {
+        const key = url.endsWith('/light') ? 'background_image_light' : 'background_image';
+        images[key] = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result).split(',')[1]);
+          reader.onerror = () => reject(new Error('Could not read the background image.'));
+          reader.readAsDataURL(blob);
+        });
       }
-      setState(next);
+      setState(Object.keys(images).length
+        ? await api('POST', '/api/settings/appearance', { settings, images }, revision)
+        : await api('PATCH', '/api/settings', settings, revision));
     },
   });
 }

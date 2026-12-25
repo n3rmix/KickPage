@@ -120,6 +120,13 @@ npm start
 
 Development: `npm run dev` (API) and `npm run dev:web` (Vite with hot reload) in two terminals.
 Checks: `npm test` and `npm run typecheck`. GitHub Actions runs both, and the build, on every push and pull request.
+For browser regression tests, run `npx playwright install chromium --only-shell`, `npm run build`,
+then `npm run test:browser`. These tests run against temporary local data, not your own dashboard.
+The Node 26 CI job runs them in Chromium.
+
+If the initial connection fails, KickPage shows **Retry now** and retries automatically after
+2, 4, 8, 16 and then 30 seconds. Settings and both background images are applied together.
+Allow up to 15 MiB for requests to `/api/settings/appearance` if you use a reverse proxy.
 
 ## Environment variables
 
@@ -395,6 +402,9 @@ A `tasks` widget is a to-do list. Type a task, optionally pick a due date, and p
 a **repeat** (every day, Monday to Friday, week, month or year): finishing such a task moves it to its next date after
 today. Drag the dots to reorder, or focus them and press the arrow keys; **Edit** can sort by due date instead.
 Finishing and deleting can be undone for a few seconds. **Add to tasks** in the preview of an article makes a task that links to it.
+Undoing a deletion restores the original task, including its repeat dates and list position.
+If adding a task fails, **Retry** or **Discard** it separately from the next task you are typing.
+Failed task submissions stay in the current page only. Resolve them before reloading, exporting or restoring.
 
 Each list is a file in `data/tasks/`, which is part of the [backup](#backup-and-restore) and stays when you delete the widget.
 
@@ -461,6 +471,10 @@ open, shares answers between widgets with the same settings, and pauses for an h
   **Show** button; KickPage remembers this in the browser. **Search notes** in the `⋯` menu searches the text
   of all notes; click a result to jump to that note. A minimized note opens when you jump to it.
   If a note was changed on another device while you were writing, KickPage asks which text to keep.
+  Unsaved note drafts are also stored in this browser's IndexedDB, not in the server backup.
+  After a failed save or reload, expand **Unsaved draft** to review, recover or discard the text.
+  Drafts can persist after sign-out on a shared browser. Use a separate browser profile for private notes.
+  Clearing site data removes local drafts. If browser storage is unavailable, keep the tab open until the note is saved.
 
 ## Themes
 

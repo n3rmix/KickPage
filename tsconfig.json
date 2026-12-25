@@ -12,5 +12,5 @@
     "erasableSyntaxOnly": true,
     "skipLibCheck": true
   },
-  "include": ["server", "web/src", "test", "vite.config.ts"]
+  "include": ["server", "web/src", "test", "e2e", "vite.config.ts"]
 }

@@ -59,6 +59,10 @@ export async function writeBackground(store: ConfigStore, name: string, data: Bu
   }
 }
 
+export async function removeBackground(store: ConfigStore, name: string): Promise<void> {
+  if (safeBackgroundName(name)) await rm(join(store.backgroundDir, name), { force: true });
+}
+
 export async function readBackground(store: ConfigStore, name: string): Promise<Buffer | null> {
   const safe = safeBackgroundName(name);
   if (!safe) return null;

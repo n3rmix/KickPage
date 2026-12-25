@@ -21,3 +21,7 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+      - if: matrix.node == '26'
+        run: npx playwright install --with-deps chromium --only-shell
+      - if: matrix.node == '26'
+        run: npm run test:browser

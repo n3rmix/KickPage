@@ -1,5 +1,7 @@
 node_modules
 dist
+test-results/
+playwright-report/
 # Your own data (settings, feeds, bookmarks, notes, read markers). Never part of the repo.
 data/
 # Folder used by older versions: if it is still around, it is copied to data/ once.

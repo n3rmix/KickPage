@@ -12,6 +12,23 @@ const JPG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0
 const WEBP = Buffer.concat([Buffer.from('RIFF'), Buffer.from([0x10, 0, 0, 0]), Buffer.from('WEBP'), Buffer.from('VP8 ')]);
 const GIF = Buffer.from('GIF89a\x01\x00\x01\x00', 'latin1');
 
+it('keeps the previous settings and images if an appearance save conflicts', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'kickpage-appearance-'));
+  const app = await buildApp({ configDir: dir, scheduler: false });
+  t.after(async () => { await app.close(); await rm(dir, { recursive: true }); });
+  const revision = (await app.inject('/api/state')).json().revision;
+  const save = (image: Buffer, title: string) => app.inject({
+    method: 'POST', url: '/api/settings/appearance', headers: { 'x-kickpage': '1', 'x-revision': revision },
+    payload: { settings: { title }, images: { background_image: image.toString('base64') } },
+  });
+  const original = await save(PNG, 'Original');
+  assert.equal(original.statusCode, 200);
+  assert.equal((await save(GIF, 'Stale')).statusCode, 409);
+  assert.equal((await app.inject('/api/state')).json().settings.title, 'Original');
+  assert.deepEqual((await app.inject('/api/background')).rawPayload, PNG);
+  assert.deepEqual(await readdir(join(dir, 'background')), [original.json().settings.background_image]);
+});
+
 describe('background image API', () => {
   let app: FastifyInstance;
   let dir = '';

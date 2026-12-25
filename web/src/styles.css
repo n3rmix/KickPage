@@ -848,6 +848,34 @@ a.task-title:hover { color: var(--accent); text-decoration: underline; }
 .tasks-done { margin-top: 0.6rem; }
 .tasks-done summary { cursor: pointer; }
 html.compact .task { padding-block: 0.1rem; }
+.task-check[aria-disabled='true'] { cursor: progress; opacity: 0.65; }
+.task-submissions, .note-conflict { overflow-wrap: anywhere; }
+.note-conflict pre { max-height: 15rem; overflow: auto; white-space: pre-wrap; }
+@media (pointer: coarse), (max-width: 600px) {
+  .task .btn-icon, .task .btn-icon.task-grip, .task-check, .widget-tools .btn-icon,
+  .task-form .btn, .task-form .input, .task-submissions .btn, .note-conflict .btn,
+  .topbar-tools > .btn, #more-toggle, .tabs .tab, .filter-input, #toolbar .btn,
+  .widget-body .btn:not(.btn-icon), .dialog .btn {
+    min-width: 44px; min-height: 44px;
+  }
+  .task { align-items: center; gap: 0.25rem; }
+  .task-tools { opacity: 1; gap: 0.25rem; }
+  .task-check { margin: 0; border: 0; position: relative; }
+  .task-check::before { content: ''; position: absolute; inset: 11px; border: 2px solid var(--muted); border-radius: 5px; }
+  .task-check[aria-checked='true'] { background: transparent; }
+  .task-check[aria-checked='true']::before { border-color: var(--accent); background: var(--accent); }
+  .task-check .icon { position: relative; }
+  .note-colors { flex-wrap: wrap; gap: 0; max-width: 100%; }
+  .note-color-dot { width: 44px; height: 44px; border: 11px solid transparent; background-clip: content-box !important; }
+  .note-color-dot.none { border: 0; }
+  .note-color-dot.none::before { content: ''; display: block; width: 20px; height: 20px; margin: auto; border: 1px dashed var(--muted); border-radius: 50%; }
+  .note-color-dot.active { outline-offset: -7px; }
+}
+@media (max-width: 420px) {
+  .topbar-row { column-gap: 0.5rem; }
+  .topbar-tools { gap: 0.35rem; }
+  .filter-input { width: clamp(4.5rem, calc(100vw - 16.5rem), 7rem); }
+}
 
 /* ---- weather ---------------------------------------------------------------- */
 .weather-icon { width: 1.5rem; height: 1.5rem; flex: none; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }

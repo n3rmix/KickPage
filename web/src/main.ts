@@ -17,7 +17,7 @@ import './styles.css';
 import { bookmarksBody, checkBookmarks } from './widgets/bookmarks.ts';
 import { briefingBody, clearBriefings, loadBriefing } from './widgets/briefing.ts';
 import { calendarBody, clearCalendars, loadCalendar } from './widgets/calendar.ts';
-import { clearTasks, tasksBody } from './widgets/tasks.ts';
+import { clearTasks, prepareTaskSnapshot, tasksBody } from './widgets/tasks.ts';
 import { clearWeather, loadWeather, weatherBody } from './widgets/weather.ts';
 import { clearNews, loadNews, newsBody } from './widgets/news.ts';
 import { clearNotes, flushNotes, noteColorClass, notesBody, prepareSnapshot, refreshNotes } from './widgets/notes.ts';
@@ -205,7 +205,7 @@ async function logout(): Promise<void> {
 
 async function exportBackup(): Promise<void> {
   try {
-    await prepareSnapshot();
+    await Promise.all([prepareSnapshot(), prepareTaskSnapshot()]);
     const response = await fetch('/api/backup');
     if (!response.ok) {
       const body = await response.json().catch(() => ({}));
@@ -768,16 +768,36 @@ onReset(() => {
   cards.clear();
 });
 setUnauthorizedHandler(showLogin);
-try {
-  const session = await api<{ required: boolean; authenticated: boolean }>('GET', '/api/auth/status');
-  ui.authRequired = session.required;
-  if (session.required && !session.authenticated) {
-    showLogin();
-  } else {
+let retryTimer: ReturnType<typeof setTimeout> | undefined;
+let retrySeconds = 2;
+let connecting = false;
+async function start(): Promise<void> {
+  if (connecting || ui.data) return;
+  clearTimeout(retryTimer);
+  retryTimer = undefined;
+  connecting = true;
+  const banner = $('banner');
+  try {
+    const session = await api<{ required: boolean; authenticated: boolean }>('GET', '/api/auth/status');
+    ui.authRequired = session.required;
+    if (session.required && !session.authenticated) {
+      banner.hidden = true;
+      showLogin();
+      return;
+    }
     const initial = await api('GET', '/api/state');
     ui.category = location.hash.slice(1) || initial.settings.default_category;
     setState(initial);
+  } catch (error) {
+    if (ui.data) { toast((error as Error).message); return; }
+    banner.hidden = false;
+    banner.replaceChildren(h('p', {}, `Could not load KickPage: ${(error as Error).message}. Retrying in ${retrySeconds} seconds.`),
+      button('Retry now', () => void start()));
+    retryTimer = setTimeout(() => void start(), retrySeconds * 1000);
+    retrySeconds = Math.min(30, retrySeconds * 2);
+  } finally {
+    connecting = false;
   }
-} catch (error) {
-  toast((error as Error).message);
 }
+window.addEventListener('online', () => { if (!ui.data && retryTimer) void start(); });
+void start();

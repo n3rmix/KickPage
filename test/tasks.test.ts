@@ -28,6 +28,24 @@ async function open() {
 }
 const titles = (body: { tasks: Task[] }) => body.tasks.map((t) => t.title);
 
+describe('task retries', () => {
+  it('rejects stale occurrences and restores the exact deleted record only once', async () => {
+    const { call, base } = await open();
+    const body = { title: 'Month end', due: '2099-01-31', repeat: 'monthly', request_id: 'a'.repeat(32) };
+    const first = (await call('POST', base, body)).body.tasks;
+    assert.deepEqual((await call('POST', base, body)).body.tasks, first);
+    const url = base + '/' + first[0].id;
+    const completion = { done: true, today: body.due, expected_due: body.due };
+    const advanced = (await call('PATCH', url, completion)).body.tasks;
+    assert.equal(advanced[0].due, '2099-02-28');
+    assert.equal((await call('PATCH', url, completion)).status, 409);
+    const { removed } = (await call('DELETE', url)).body;
+    assert.deepEqual((await call('POST', base + '/undo', removed)).body.tasks, advanced);
+    assert.equal((await call('POST', base + '/undo', removed)).status, 409);
+    assert.deepEqual((await call('GET', base)).body.tasks, advanced);
+  });
+});
+
 describe('due dates', () => {
   it('finds the next date after today', () => {
     const next = (repeat: Parameters<typeof nextDue>[0], anchor: string, due: string, today: string) => nextDue(repeat, anchor, due, today);

@@ -2,7 +2,7 @@
 import { z } from 'zod';
 import { HttpError } from '../errors.ts';
 import { findWidget, idList, parseBody } from '../helpers.ts';
-import { MAX_TASKS, taskFields } from '../tasks.ts';
+import { MAX_TASKS, taskFields, taskSchema } from '../tasks.ts';
 import type { Task } from '../tasks.ts';
 import type { RouteContext } from './context.ts';
 
@@ -15,6 +15,7 @@ const newTask = z
     /** Where in the list, and whether it was finished: for taking back a deletion. */
     position: z.number().int().min(0).max(MAX_TASKS).optional(),
     done: z.boolean().optional(),
+    request_id: z.string().regex(/^[a-f0-9]{32}$/).optional(),
   })
   .refine((task) => !task.repeat || task.due, 'A repeating task needs a due date');
 const patchTask = z.strictObject({
@@ -25,6 +26,11 @@ const patchTask = z.strictObject({
   done: z.boolean().optional(),
   /** The date where the user is; the server may be in another time zone. */
   today: z.iso.date().optional(),
+  expected_due: taskFields.due.optional(),
+});
+const undoTask = z.strictObject({
+  task: taskSchema.refine((task) => !task.repeat || Boolean(task.due), 'A repeating task needs a due date'),
+  position: z.number().int().min(0).max(MAX_TASKS),
 });
 
 interface ListParams {
@@ -49,5 +55,9 @@ export function registerTaskRoutes({ app, store, tasks }: RouteContext): void {
   app.patch<TaskParams>('/api/widgets/:id/tasks/:task', async (request) =>
     answer(tasks.update(listOf(request.params.id), request.params.task, parseBody(patchTask, request.body))),
   );
-  app.delete<TaskParams>('/api/widgets/:id/tasks/:task', async (request) => answer(tasks.remove(listOf(request.params.id), request.params.task)));
+  app.delete<TaskParams>('/api/widgets/:id/tasks/:task', async (request) => tasks.remove(listOf(request.params.id), request.params.task));
+  app.post<ListParams>('/api/widgets/:id/tasks/undo', async (request) => {
+    const { task, position } = parseBody(undoTask, request.body);
+    return answer(tasks.restore(listOf(request.params.id), task, position));
+  });
 }

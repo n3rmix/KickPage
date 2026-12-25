@@ -19,7 +19,7 @@ export const taskFields = {
   link: z.union([z.literal(''), z.url({ protocol: /^https?$/ }).max(4096)]),
 };
 
-const taskSchema = z.strictObject({
+export const taskSchema = z.strictObject({
   id: z.string().regex(ID_PATTERN),
   title: taskFields.title,
   due: taskFields.due.default(''),
@@ -33,8 +33,8 @@ const taskSchema = z.strictObject({
   previous_due: taskFields.due.default(''),
 });
 export type Task = z.infer<typeof taskSchema>;
-export type NewTask = Pick<Task, 'title' | 'due' | 'repeat' | 'link'> & { position?: number; done?: boolean };
-export type TaskPatch = Partial<Pick<Task, 'title' | 'due' | 'repeat' | 'link'>> & { done?: boolean; today?: string };
+export type NewTask = Pick<Task, 'title' | 'due' | 'repeat' | 'link'> & { position?: number; done?: boolean; request_id?: string };
+export type TaskPatch = Partial<Pick<Task, 'title' | 'due' | 'repeat' | 'link'>> & { done?: boolean; today?: string; expected_due?: string };
 
 const listSchema = z.array(taskSchema).max(MAX_TASKS);
 
@@ -88,17 +88,28 @@ export class TaskStore {
     });
   }
 
-  add(widgetId: string, { position, done, ...fields }: NewTask): Promise<Task[]> {
+  add(widgetId: string, { position, done, request_id, ...fields }: NewTask): Promise<Task[]> {
     return this.#change(widgetId, (tasks) => {
+      const id = 't-' + (request_id ?? randomBytes(6).toString('hex'));
+      if (tasks.some((task) => task.id === id)) return; // retry after a lost response
       if (tasks.length >= MAX_TASKS) throw new HttpError(422, `A list holds at most ${MAX_TASKS} tasks. Clear the finished ones first.`);
-      const task: Task = { id: `t-${randomBytes(6).toString('hex')}`, ...fields, done_at: done ? new Date().toISOString() : null, anchor: fields.due, previous_due: '' };
+      const task: Task = { id, ...fields, done_at: done ? new Date().toISOString() : null, anchor: fields.due, previous_due: '' };
       tasks.splice(position ?? tasks.length, 0, task);
     });
   }
 
-  update(widgetId: string, taskId: string, { done, today, ...fields }: TaskPatch): Promise<Task[]> {
+  restore(widgetId: string, task: Task, position: number): Promise<Task[]> {
+    return this.#change(widgetId, (tasks) => {
+      if (tasks.some((item) => item.id === task.id)) throw new HttpError(409, 'This task already exists.');
+      if (tasks.length >= MAX_TASKS) throw new HttpError(422, 'This list is full.');
+      tasks.splice(position, 0, task);
+    });
+  }
+
+  update(widgetId: string, taskId: string, { done, today, expected_due, ...fields }: TaskPatch): Promise<Task[]> {
     return this.#change(widgetId, (tasks) => {
       const task = find(tasks, taskId);
+      if (expected_due !== undefined && task.due !== expected_due) throw new HttpError(409, 'This task has already moved. Refreshing the list.');
       if (fields.due !== undefined && fields.due !== task.due) Object.assign(task, { anchor: fields.due, previous_due: '' });
       Object.assign(task, fields);
       if (task.repeat && !task.due) throw new HttpError(422, 'A repeating task needs a due date');
@@ -115,11 +126,15 @@ export class TaskStore {
     });
   }
 
-  remove(widgetId: string, taskId: string): Promise<Task[]> {
-    return this.#change(widgetId, (tasks) => {
-      find(tasks, taskId);
-      return tasks.filter((t) => t.id !== taskId);
+  async remove(widgetId: string, taskId: string) {
+    let removed!: { task: Task; position: number };
+    const tasks = await this.#change(widgetId, (list) => {
+      const task = find(list, taskId);
+      const position = list.indexOf(task);
+      removed = { task, position };
+      list.splice(position, 1);
     });
+    return { tasks, removed };
   }
 
   clearDone(widgetId: string): Promise<Task[]> {

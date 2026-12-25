@@ -116,7 +116,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
 
   app.addHook('onRoute', (route) => {
     if (!route.url.startsWith('/api/') || route.url === '/api/health' || route.method === 'HEAD') return;
-    const exclusive = route.url === '/api/backup' || route.url === '/api/restore';
+    const exclusive = route.url === '/api/backup' || route.url === '/api/restore' || route.url === '/api/settings/appearance';
     const handler = route.handler;
     route.handler = function (request, reply) {
       return gate.run(exclusive, () => handler.call(this, request, reply));
