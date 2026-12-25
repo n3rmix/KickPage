@@ -1,8 +1,8 @@
 # KickPage
 
 Self-hosted start page with bookmarks, notes, search and an RSS/Atom reader.
-No database: everything you create lives in readable files in one folder, `./data`, which is not part of
-the repository (see [Your data](#your-data)).
+No server database: KickPage saves your data in readable files under `./data`, outside version
+control (see [Your data](#your-data)). [Unsaved note drafts](#note-drafts-and-conflicts) stay in your browser.
 
 Stack: Node (Fastify, TypeScript run directly by Node), vanilla TypeScript + Tailwind built with Vite.
 
@@ -124,9 +124,8 @@ For browser regression tests, run `npx playwright install chromium --only-shell`
 then `npm run test:browser`. These tests run against temporary local data, not your own dashboard.
 The Node 26 CI job runs them in Chromium.
 
-If the initial connection fails, KickPage shows **Retry now** and retries automatically after
-2, 4, 8, 16 and then 30 seconds. Settings and both background images are applied together.
-Allow up to 15 MiB for requests to `/api/settings/appearance` if you use a reverse proxy.
+If the dashboard opens before the server is ready, see [Startup and save recovery](#startup-and-save-recovery).
+If you use a reverse proxy, allow up to 15 MiB for requests to `/api/settings/appearance`.
 
 ## Environment variables
 
@@ -403,8 +402,7 @@ a **repeat** (every day, Monday to Friday, week, month or year): finishing such 
 today. Drag the dots to reorder, or focus them and press the arrow keys; **Edit** can sort by due date instead.
 Finishing and deleting can be undone for a few seconds. **Add to tasks** in the preview of an article makes a task that links to it.
 Undoing a deletion restores the original task, including its repeat dates and list position.
-If adding a task fails, **Retry** or **Discard** it separately from the next task you are typing.
-Failed task submissions stay in the current page only. Resolve them before reloading, exporting or restoring.
+If a new task shows **Not saved**, [resolve it before reloading](#failed-task-submissions).
 
 Each list is a file in `data/tasks/`, which is part of the [backup](#backup-and-restore) and stays when you delete the widget.
 
@@ -470,11 +468,51 @@ open, shares answers between widgets with the same settings, and pauses for an h
   Checkboxes in a note can be ticked directly in the rendered view. **Minimize** folds a note to a small
   **Show** button; KickPage remembers this in the browser. **Search notes** in the `⋯` menu searches the text
   of all notes; click a result to jump to that note. A minimized note opens when you jump to it.
-  If a note was changed on another device while you were writing, KickPage asks which text to keep.
-  Unsaved note drafts are also stored in this browser's IndexedDB, not in the server backup.
-  After a failed save or reload, expand **Unsaved draft** to review, recover or discard the text.
-  Drafts can persist after sign-out on a shared browser. Use a separate browser profile for private notes.
-  Clearing site data removes local drafts. If browser storage is unavailable, keep the tab open until the note is saved.
+  See [Note drafts and conflicts](#note-drafts-and-conflicts) if a save fails or another tab changes the note.
+
+## Startup and save recovery
+
+**Before you reload, check for unsaved tasks.** KickPage can recover note drafts from browser
+storage, but a failed task submission stays only in the open page.
+
+### Dashboard will not load
+
+If the page opens but cannot load the dashboard, choose **Retry now** or leave the tab open.
+KickPage retries after 2, 4, 8 and 16 seconds, then every 30 seconds. It also retries when
+the browser comes back online. If the browser itself cannot load the page, start the server
+and reload the page manually.
+
+### Failed task submissions
+
+If a task shows **Not saved**, you can keep typing the next task without losing the first one.
+Choose **Retry** on the failed entry to send it again. A retry reuses the original request ID
+so a lost response does not create a duplicate. **Discard** removes the pending entry from
+this page; it does not delete a task the server already received.
+
+### Note drafts and conflicts
+
+While you type, the editor shows **Unsaved changes**, **Saving…** or **Saved**. If a save
+fails, keep the tab open and choose **Retry save** once the server is available.
+
+1. **After a reload**, open the same note in the same browser profile. Expand a dated
+   **Unsaved draft** to review its text.
+2. **Recover draft** opens the text in the editor. Review it and choose **Done** to save.
+   **Discard draft** removes that local copy without changing the server note.
+3. **If another tab or device changed the note**, saving pauses. Copy any text you want
+   to keep from both versions before choosing. **Keep my text** asks you to confirm replacing
+   the server copy. **Load the other text** asks you to confirm discarding your unsaved edits.
+
+KickPage stores local drafts in IndexedDB. They can remain after sign-out, so use a separate
+browser profile for private notes on a shared device. Clearing site data deletes local drafts.
+If you see **Local draft storage unavailable**, keep the tab open until the editor shows
+**Saved** or copy your text somewhere safe before closing it.
+
+### Settings and background images
+
+KickPage saves settings and both background images together. If an image is rejected, the
+previous settings and images stay in place. Replace or remove the invalid file and choose
+**Save** again. If the connection drops during the save, reopen Settings and check what the
+server received before trying again.
 
 ## Themes
 
@@ -503,7 +541,7 @@ another image to replace it, or tick the remove box and save.
 
 ## Your data
 
-Everything you create (settings, categories, widgets with their feeds and bookmarks, notes, tasks, read markers)
+Everything saved on the server (settings, categories, widgets with their feeds and bookmarks, notes, tasks, read markers)
 lives in one folder, **`./data`** (or wherever `CONFIG_DIR` points). It is listed in `.gitignore`, so
 `git pull` and rebuilds can never overwrite it and it never causes merge conflicts. The code ships a
 starter configuration in `config.example/`; on the first start it is copied into an empty data folder.
@@ -535,6 +573,11 @@ With Docker, `CONFIG_DIR` is set explicitly, so nothing is copied for you: see [
 
 ## Backup and restore
 
+Before **Export all data** or **Import all data…**, KickPage tries to save edited notes and
+waits for task requests in this tab. If it stops, [resolve the failed saves or conflicts](#startup-and-save-recovery)
+and try again. Check other tabs and devices separately. **Browser drafts are not in the ZIP**:
+recover and save any drafts you want to include before exporting.
+
 - **Data → Export all data** downloads one zip with settings, categories, widgets (feeds and bookmarks),
   notes, tasks, read markers and the custom background image. It does not contain the password, session secret or
   `OPENROUTER_API_KEY` (those are in `.env`), nor the feed cache, nor the secret addresses of
@@ -549,7 +592,7 @@ With Docker, `CONFIG_DIR` is set explicitly, so nothing is copied for you: see [
 
 KickPage checks each export and safety copy with its ZIP importer. Limits: 25 MiB compressed,
 64 MiB unpacked, 5 MiB per file and 2,000 entries. If the current data cannot be backed up,
-KickPage stops before replacing it. Resolve any unsaved notes first. For larger datasets, use
+KickPage stops before replacing it. For larger datasets, use
 the folder backup below instead of importing a ZIP.
 
 Run only one KickPage process per data directory. Avoid external edits during backup or restore.
